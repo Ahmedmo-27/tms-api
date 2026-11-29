@@ -1410,6 +1410,7 @@ export class FinanceService {
         const user = uid ? users.get(uid) : undefined;
         return {
           id: idStr(p._id),
+          uid,
           date: paidAt,
           memberName: user?.name ?? p.nonMemberName ?? "Unknown member",
           phone: user?.phone ?? phone,
@@ -1456,6 +1457,10 @@ export class FinanceService {
         renewals: number;
         packageRevenue: number;
         otherPurchases: number;
+        allNewPackages: number;
+        allRenewals: number;
+        newPackagesUsedTodayCount: number;
+        newPackagesUsedTodayRevenue: number;
       };
       const dayMap = new Map<string, DayRow>();
       const dayFor = (date: Date) => {
@@ -1480,11 +1485,30 @@ export class FinanceService {
             renewals: 0,
             packageRevenue: 0,
             otherPurchases: 0,
+            allNewPackages: 0,
+            allRenewals: 0,
+            newPackagesUsedTodayCount: 0,
+            newPackagesUsedTodayRevenue: 0,
           };
           dayMap.set(key, row);
         }
         return row;
       };
+      // Packages used on each Cairo day per member, to match first-timer packages bought & used on the same day.
+      const usedPackagesOnDay = new Map<string, Set<string>>();
+      for (const s of sessions) {
+        const dayKey = cairoKey(s.start);
+        for (const b of s.bookings) {
+          if (b.method === DROP_IN_METHOD || !b.uid) continue;
+          const k = `${dayKey}|${b.uid}`;
+          let set = usedPackagesOnDay.get(k);
+          if (!set) {
+            set = new Set();
+            usedPackagesOnDay.set(k, set);
+          }
+          set.add(b.method.trim().toLowerCase());
+        }
+      }
       for (const s of sessionRows) {
         const d = dayFor(s.date);
         d.sessions += 1;
@@ -1501,6 +1525,16 @@ export class FinanceService {
       }
       for (const p of counted) {
         const d = dayFor(p.date);
+        if (p.type === "RENEWAL") d.allRenewals += 1;
+        else d.allNewPackages += 1;
+        if (
+          p.type === "NEW" &&
+          p.uid &&
+          usedPackagesOnDay.get(`${d.date}|${p.uid}`)?.has(p.packageName.trim().toLowerCase())
+        ) {
+          d.newPackagesUsedTodayCount += 1;
+          d.newPackagesUsedTodayRevenue += p.amount;
+        }
         if (p.creditedSessionId) {
           d.packagesBought += 1;
           if (p.type === "RENEWAL") d.renewals += 1;
@@ -1518,6 +1552,7 @@ export class FinanceService {
           dropInRevenue: round2(d.dropInRevenue),
           packageValue: round2(d.packageValue),
           packageRevenue: round2(d.packageRevenue),
+          newPackagesUsedTodayRevenue: round2(d.newPackagesUsedTodayRevenue),
           totalRevenue: round2(d.dropInRevenue + d.packageValue + d.packageRevenue),
           attendanceRate: d.booked ? round2((d.attended / d.booked) * 100) : null,
         }))
