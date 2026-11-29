@@ -63,6 +63,10 @@ const NonUserPackageSchema: Schema<INonUserPackage, INonUserPackageModel> = new 
   },
 );
 
+NonUserPackageSchema.index({ phoneNumber: 1, added: 1, createdAt: 1 });
+NonUserPackageSchema.index({ added: 1, createdAt: -1 });
+NonUserPackageSchema.index({ pkgId: 1 });
+
 const NonUserPackage = mongoose.model<INonUserPackage, INonUserPackageModel>(
   "NonUserPackage",
   NonUserPackageSchema

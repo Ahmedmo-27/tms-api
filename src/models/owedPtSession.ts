@@ -31,13 +31,11 @@ const OwedPtSessionSchema = new Schema<IOwedPtSession, OwedPtSessionModel>(
       type: String,
       required: true,
       trim: true,
-      index: true,
     },
     uid: {
       type: Schema.Types.ObjectId,
       ref: "User",
       required: false,
-      index: true,
     },
     clientName: {
       type: String,
@@ -48,7 +46,6 @@ const OwedPtSessionSchema = new Schema<IOwedPtSession, OwedPtSessionModel>(
       type: Schema.Types.ObjectId,
       ref: "Coach",
       required: true,
-      index: true,
     },
     coachName: {
       type: String,
@@ -64,7 +61,6 @@ const OwedPtSessionSchema = new Schema<IOwedPtSession, OwedPtSessionModel>(
       type: Schema.Types.ObjectId,
       ref: "DailyAttendance",
       required: true,
-      index: true,
     },
     attendanceRowId: {
       type: Schema.Types.ObjectId,
@@ -116,8 +112,9 @@ const OwedPtSessionSchema = new Schema<IOwedPtSession, OwedPtSessionModel>(
 
 // Compound indexes for fast lookup during check-in and package assignment
 OwedPtSessionSchema.index({ phoneNumber: 1, status: 1 });
-OwedPtSessionSchema.index({ uid: 1, status: 1 });
+OwedPtSessionSchema.index({ uid: 1, status: 1, attendanceDate: -1 });
 OwedPtSessionSchema.index({ coachId: 1, status: 1 });
+OwedPtSessionSchema.index({ status: 1, attendanceDate: -1 });
 OwedPtSessionSchema.index({ dailyAttendanceId: 1, attendanceRowId: 1 });
 
 const OwedPtSession = mongoose.model<IOwedPtSession, OwedPtSessionModel>(

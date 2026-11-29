@@ -35,7 +35,6 @@ const ProductSchema: Schema<IProduct, ProductModel> = new Schema({
     type: String,
     required: true,
     unique: true,
-    index: true,
   },
   brand: {
     type: String,

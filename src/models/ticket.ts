@@ -53,7 +53,6 @@ const TicketSchema: Schema<ITicket> = new Schema(
       type: String,
       enum: [...TICKET_STATUSES],
       default: "pending",
-      index: true,
     },
     adminNotes: { type: String, trim: true },
     handledBy: { type: Schema.Types.ObjectId, ref: "User" },
@@ -68,12 +67,17 @@ const TicketSchema: Schema<ITicket> = new Schema(
     notesUpdatedByRole: { type: String, trim: true },
     notesUpdatedAt: { type: Date },
     locationId: { type: Schema.Types.ObjectId, ref: "Location", default: null, index: true },
-    createdBy: { type: Schema.Types.ObjectId, ref: "User", default: null, index: true },
+    createdBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
     creatorRole: { type: String, trim: true },
     creatorName: { type: String, trim: true },
   },
   { timestamps: true }
 );
+
+TicketSchema.index({ createdAt: -1 });
+TicketSchema.index({ status: 1, createdAt: -1 });
+TicketSchema.index({ createdBy: 1, status: 1, createdAt: -1 });
+TicketSchema.index({ status: 1, locationId: 1, createdAt: -1 });
 
 const Ticket = mongoose.model<ITicket>("Ticket", TicketSchema);
 

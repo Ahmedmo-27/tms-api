@@ -67,13 +67,15 @@ const OrderSchema: Schema<IOrder, OrderModel> = new Schema(
       type: Schema.Types.ObjectId,
       ref: "Location",
       default: null,
-      index: true,
     },
   },
   {
     timestamps: true,
   }
 );
+
+OrderSchema.index({ createdAt: -1 });
+OrderSchema.index({ locationId: 1, createdAt: -1 });
 
 OrderSchema.static(
   "addItem",

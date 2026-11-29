@@ -63,6 +63,9 @@ const EmailLogSchema: Schema<IEmailLog> = new Schema({
   },
 });
 
+EmailLogSchema.index({ sent_at: -1 });
+EmailLogSchema.index({ sent_by: 1, sent_at: -1 });
+
 const EmailLog = mongoose.model<IEmailLog>("EmailLog", EmailLogSchema);
 
 export default EmailLog;

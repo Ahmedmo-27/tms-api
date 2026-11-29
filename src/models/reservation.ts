@@ -27,7 +27,6 @@ const ReservationSchema = new Schema<IReservation>(
       enum: ["ACTIVE", "EXPIRED", "COMPLETED", "CANCELLED"],
       default: "ACTIVE",
       required: true,
-      index: true,
     },
     createdAt: {
       type: Date,
@@ -37,7 +36,6 @@ const ReservationSchema = new Schema<IReservation>(
     expiresAt: {
       type: Date,
       required: true,
-      index: true, // important for cron job fetching expired
     },
     paymentStatus: {
       type: String,
@@ -59,6 +57,8 @@ ReservationSchema.index(
     partialFilterExpression: { status: "ACTIVE" },
   }
 );
+ReservationSchema.index({ status: 1, expiresAt: 1 });
+ReservationSchema.index({ sessionId: 1, userId: 1, status: 1 });
 
 const Reservation = mongoose.model<IReservation>("Reservation", ReservationSchema);
 

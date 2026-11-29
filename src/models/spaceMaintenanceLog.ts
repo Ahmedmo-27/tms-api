@@ -76,20 +76,17 @@ const SpaceMaintenanceLogSchema = new Schema<ISpaceMaintenanceLog>(
       type: Schema.Types.ObjectId,
       ref: "Location",
       required: true,
-      index: true,
     },
     slotDate: {
       type: String,
       required: true,
       match: /^\d{4}-\d{2}-\d{2}$/,
-      index: true,
     },
     slotHour: {
       type: Number,
       required: true,
       min: 0,
       max: 23,
-      index: true,
     },
     slotStartTime: {
       type: Date,
@@ -140,6 +137,7 @@ SpaceMaintenanceLogSchema.index(
   { locationId: 1, slotDate: 1, slotHour: 1 },
   { unique: true }
 );
+SpaceMaintenanceLogSchema.index({ slotDate: 1, slotHour: 1 });
 
 const SpaceMaintenanceLog: Model<ISpaceMaintenanceLog> =
   mongoose.models.SpaceMaintenanceLog ||

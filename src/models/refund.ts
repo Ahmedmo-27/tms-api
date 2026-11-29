@@ -61,9 +61,9 @@ const RefundSchema = new Schema<IRefund>({
 });
 
 RefundSchema.index({ paymentId: 1 });
-RefundSchema.index({ type: 1 });
 RefundSchema.index({ createdAt: -1 });
-RefundSchema.index({ locationId: 1 });
+RefundSchema.index({ type: 1, createdAt: -1 });
+RefundSchema.index({ locationId: 1, type: 1, createdAt: -1 });
 
 const Refund = mongoose.model<IRefund>("Refund", RefundSchema);
 

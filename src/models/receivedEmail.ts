@@ -28,13 +28,11 @@ const ReceivedEmailSchema: Schema<IReceivedEmail> = new Schema({
     required: false,
     lowercase: true,
     trim: true,
-    index: true,
   },
   recipientUser: {
     type: Schema.Types.ObjectId,
     ref: "User",
     required: false,
-    index: true,
   },
   subject: {
     type: String,
@@ -65,6 +63,10 @@ const ReceivedEmailSchema: Schema<IReceivedEmail> = new Schema({
     default: false,
   },
 });
+
+ReceivedEmailSchema.index({ date: -1 });
+ReceivedEmailSchema.index({ recipientUser: 1, isRead: 1, date: -1 });
+ReceivedEmailSchema.index({ recipientEmail: 1, isRead: 1, date: -1 });
 
 const ReceivedEmail = mongoose.model<IReceivedEmail>("ReceivedEmail", ReceivedEmailSchema);
 

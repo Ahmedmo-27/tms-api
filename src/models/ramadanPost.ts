@@ -19,4 +19,7 @@ const ramadanPostSchema = new Schema<IRamadanPost>(
   { timestamps: true } // optional, adds createdAt & updatedAt
 );
 
+ramadanPostSchema.index({ time: -1 });
+ramadanPostSchema.index({ uid: 1, time: -1 });
+
 export default model<IRamadanPost>("RamadanPost", ramadanPostSchema);

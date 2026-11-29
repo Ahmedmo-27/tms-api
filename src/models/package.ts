@@ -249,6 +249,9 @@ PackageSchema.index({ coachId: 1 });
 PackageSchema.index({ locationId: 1 });
 PackageSchema.index({ name: 1 });
 PackageSchema.index({ isDeprecated: 1 });
+PackageSchema.index({ opensClasses: 1 });
+PackageSchema.index({ category: 1, hidden: 1 });
+PackageSchema.index({ hidden: 1 });
 
 const Package = mongoose.model<IPackage, IPackageModel>(
   "Package",
