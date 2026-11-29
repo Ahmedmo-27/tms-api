@@ -1332,10 +1332,11 @@ export class FinanceService {
         const dropIns = memberDropIns.length + s.nonMember.length;
         const attendedDropIns =
           memberDropIns.filter((b) => b.attended).length + s.nonMember.filter((n) => n.attended).length;
+        // Only money actually recorded counts: an unpaid drop-in (WILL_PAY, not settled) is 0 until paid.
         const dropInRevenue = Math.max(
           s.dropInRevenue,
-          memberDropIns.reduce((sum, b) => sum + (b.paidAmount ?? s.classPrice), 0) +
-            s.nonMember.reduce((sum, n) => sum + (n.paidAmount ?? s.classPrice), 0),
+          memberDropIns.reduce((sum, b) => sum + (b.paidAmount ?? 0), 0) +
+            s.nonMember.reduce((sum, n) => sum + (n.paidAmount ?? 0), 0),
         );
         const keys = coachKeys(s);
         for (const key of keys) {
@@ -1736,7 +1737,7 @@ export class FinanceService {
                 ? s.coachIds.map((id) => lookups.coaches.get(id) ?? "Unknown coach")
                 : ["No coach assigned"],
               capacity: s.capacity,
-              // A drop-in with no payment recorded is counted at this price in dropInRevenue.
+              // List price only; an unpaid drop-in counts as 0 in dropInRevenue until it is settled.
               classPrice: s.classPrice,
               booked: row?.booked ?? attendees.length,
               attended: row?.attended ?? attendees.filter((a) => a.attended).length,
