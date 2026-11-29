@@ -1532,15 +1532,17 @@ export class FinanceService {
       }
       for (const p of counted) {
         const d = dayFor(p.date);
-        if (p.type === "RENEWAL") d.allRenewals += 1;
-        else d.allNewPackages += 1;
-        if (
-          p.type === "NEW" &&
-          p.uid &&
-          usedPackagesOnDay.get(`${d.date}|${p.uid}`)?.has(p.packageName.trim().toLowerCase())
-        ) {
-          d.newPackagesUsedTodayCount += 1;
-          d.newPackagesUsedTodayRevenue += p.amount;
+        const usedOnClassToday =
+          Boolean(p.uid) &&
+          Boolean(usedPackagesOnDay.get(`${d.date}|${p.uid}`)?.has(p.packageName.trim().toLowerCase()));
+        if (usedOnClassToday) {
+          if (p.type === "RENEWAL") {
+            d.allRenewals += 1;
+          } else {
+            d.allNewPackages += 1;
+            d.newPackagesUsedTodayCount += 1;
+            d.newPackagesUsedTodayRevenue += p.amount;
+          }
         }
         if (p.creditedSessionId) {
           d.packagesBought += 1;
