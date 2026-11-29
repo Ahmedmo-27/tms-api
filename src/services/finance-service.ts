@@ -606,6 +606,7 @@ interface ClassSessionInfo {
   capacity: number;
   bookings: { uid: string; method: string; attended: boolean; paidAmount: number | null }[];
   nonMember: { name: string; phone: string; attended: boolean; paidAmount: number | null }[];
+  classPrice: number;
   dropInRevenue: number;
 }
 
@@ -699,6 +700,7 @@ async function loadClassSessions(
       capacity: Math.max(0, (Number(d.availableSlots) || 0) + bookings.length + nonMember.length),
       bookings,
       nonMember,
+      classPrice: cls?.price ?? 0,
       dropInRevenue: dropInBySession.get(id) ?? 0,
     };
   });
@@ -1330,6 +1332,11 @@ export class FinanceService {
         const dropIns = memberDropIns.length + s.nonMember.length;
         const attendedDropIns =
           memberDropIns.filter((b) => b.attended).length + s.nonMember.filter((n) => n.attended).length;
+        const dropInRevenue = Math.max(
+          s.dropInRevenue,
+          memberDropIns.reduce((sum, b) => sum + (b.paidAmount ?? s.classPrice), 0) +
+            s.nonMember.reduce((sum, n) => sum + (n.paidAmount ?? s.classPrice), 0),
+        );
         const keys = coachKeys(s);
         for (const key of keys) {
           const row = rowFor(key);
@@ -1345,7 +1352,7 @@ export class FinanceService {
           row.packageValue += packageValue / keys.length;
           row.dropIns += dropIns;
           row.attendedDropIns += attendedDropIns;
-          row.dropInRevenue += s.dropInRevenue / keys.length;
+          row.dropInRevenue += dropInRevenue / keys.length;
           for (const b of packageBookings) row.packageCounts.set(b.method, (row.packageCounts.get(b.method) ?? 0) + 1);
           s.bookings.forEach((b) => row.members.add(b.uid));
           s.nonMember.forEach((n) => row.members.add(`nonmember:${n.phone}|${n.name}`));
@@ -1363,7 +1370,7 @@ export class FinanceService {
           attendedPackageUses: packageBookings.filter((b) => b.attended).length,
           dropIns,
           attendedDropIns,
-          dropInRevenue: round2(s.dropInRevenue),
+          dropInRevenue: round2(dropInRevenue),
           packageValue: round2(packageValue),
         };
       });
