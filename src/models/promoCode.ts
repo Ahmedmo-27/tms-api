@@ -42,6 +42,8 @@ const promoCodeSchema = new Schema<IPromoCode, IPromoCodeModel, IPromoCodeMethod
   { timestamps: true } // optional, adds createdAt & updatedAt
 );
 
+promoCodeSchema.index({ code: 1, startDate: 1, endDate: 1 });
+
 promoCodeSchema.statics.getDiscountedPrice = async function (
   code: string,
   price: number,

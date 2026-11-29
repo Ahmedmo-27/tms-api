@@ -60,6 +60,10 @@ const CoachSchema: Schema<ICoach> = new Schema({
     },
 });
 
+CoachSchema.index({ phoneNumber: 1 });
+CoachSchema.index({ coachName: 1 });
+CoachSchema.index({ isShadowCoach: 1 });
+
 const Coach = mongoose.model<ICoach>("Coach", CoachSchema);
 
 export default Coach;

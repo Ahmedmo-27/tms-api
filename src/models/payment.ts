@@ -143,9 +143,16 @@ const PaymentSchema = new Schema({
 
 PaymentSchema.index({ paymentTime: -1 });
 PaymentSchema.index({ locationId: 1, paymentTime: -1 });
-PaymentSchema.index({ uid: 1 });
+PaymentSchema.index({ uid: 1, paymentTime: -1 });
 PaymentSchema.index({ orderId: 1 }, { sparse: true });
 PaymentSchema.index({ coachEmail: 1 }, { sparse: true });
+PaymentSchema.index({ scid: 1 }, { sparse: true });
+PaymentSchema.index({ pkgId: 1, paymentTime: -1 }, { sparse: true });
+PaymentSchema.index(
+  { merchantReferenceId: 1, purpose: 1, paymentTime: -1 },
+  { sparse: true }
+);
+PaymentSchema.index({ purpose: 1, paymentTime: -1 });
 
 const Payment = mongoose.model<IPayment>("Payment", PaymentSchema);
 

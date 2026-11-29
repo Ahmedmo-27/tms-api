@@ -466,6 +466,13 @@ DailyAttendanceSchema.static(
   }
 );
 
+DailyAttendanceSchema.index({ date: 1 }, { unique: true });
+DailyAttendanceSchema.index({ "ptAttendance.uid": 1 });
+DailyAttendanceSchema.index({ "openGymAttendance.uid": 1 });
+DailyAttendanceSchema.index({ "ptAttendance._id": 1 });
+DailyAttendanceSchema.index({ "openGymAttendance.guestPhone": 1 }, { sparse: true });
+DailyAttendanceSchema.index({ "ptAttendance.guestPhone": 1 }, { sparse: true });
+
 const DailyAttendance = mongoose.model<IDailyAttendance, DailyAttendanceModel>(
   "DailyAttendance",
   DailyAttendanceSchema

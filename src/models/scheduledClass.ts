@@ -591,9 +591,14 @@ ScheduledClassSchema.method(
   },
 );
 
-ScheduledClassSchema.index({ coachId: 1 });
 ScheduledClassSchema.index({ startTime: 1 });
+ScheduledClassSchema.index({ endTime: 1 });
 ScheduledClassSchema.index({ locationId: 1, startTime: 1 });
+ScheduledClassSchema.index({ cid: 1, startTime: 1, locationId: 1 });
+ScheduledClassSchema.index({ coachId: 1, startTime: 1 });
+ScheduledClassSchema.index({ shadowCoachId: 1, startTime: 1 }, { sparse: true });
+ScheduledClassSchema.index({ "bookedMembers.uid": 1 });
+ScheduledClassSchema.index({ "scans.uid": 1 }, { sparse: true });
 
 const ScheduledClass = mongoose.model<IScheduledClass, IScheduledClassModel>(
   "ScheduledClass",

@@ -81,6 +81,9 @@ const NonUserBookingSchema: Schema<INonUserBooking, NonUserBookingModel> =
     },
   });
 
+NonUserBookingSchema.index({ scid: 1, status: 1 });
+NonUserBookingSchema.index({ paymentId: 1 }, { sparse: true });
+
 NonUserBookingSchema.static(
   "addBooking",
   async function (

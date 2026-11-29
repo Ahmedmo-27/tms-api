@@ -64,7 +64,9 @@
     "merge-hana-abaza": "npx ts-node ./src/scripts/merge-duplicate-coach-hana-abaza.ts",
     "merge-hana-abaza:apply": "npx ts-node ./src/scripts/merge-duplicate-coach-hana-abaza.ts --apply",
     "sync:schedule-timings": "npx ts-node ./src/scripts/sync-schedule-timings-with-catalog.ts",
-    "sync:schedule-timings:apply": "npx ts-node ./src/scripts/sync-schedule-timings-with-catalog.ts --apply"
+    "sync:schedule-timings:apply": "npx ts-node ./src/scripts/sync-schedule-timings-with-catalog.ts --apply",
+    "sync-indexes": "npx ts-node ./src/scripts/sync-indexes.ts",
+    "sync-indexes:apply": "npx ts-node ./src/scripts/sync-indexes.ts --apply"
   },
   "repository": {
     "type": "git",

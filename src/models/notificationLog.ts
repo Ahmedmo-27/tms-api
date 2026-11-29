@@ -94,7 +94,6 @@ const NotificationLogSchema = new Schema<INotificationLog>(
     createdAt: {
       type: Date,
       default: Date.now,
-      index: true,
     },
   },
   {

@@ -133,7 +133,6 @@ const UserSchema: Schema<IUser, UserModel, IUserMethods> = new Schema({
     type: String,
     trim: true,
     lowercase: true,
-    sparse: true,
   },
   scansCategories: {
     type: [String],
@@ -331,6 +330,12 @@ UserSchema.method("removeExpiredTokens", async function () {
 });
 
 UserSchema.index({ nationalId: 1 }, { sparse: true });
+UserSchema.index({ tmsEmail: 1 }, { sparse: true });
+UserSchema.index({ "tokens.token": 1 }, { sparse: true });
+UserSchema.index({ role: 1, createdAt: -1 });
+UserSchema.index({ locationId: 1, role: 1 });
+UserSchema.index({ createdAt: -1 });
+UserSchema.index({ fcmTokens: 1 }, { sparse: true });
 
 const User = mongoose.model<IUser, UserModel>("User", UserSchema);
 

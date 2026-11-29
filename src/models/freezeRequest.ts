@@ -24,7 +24,6 @@ const FreezeRequestSchema: Schema<IFreezeRequest> = new Schema(
       type: Schema.Types.ObjectId,
       ref: "User",
       required: true,
-      index: true,
     },
     pkgId: {
       type: Schema.Types.ObjectId,
@@ -45,7 +44,6 @@ const FreezeRequestSchema: Schema<IFreezeRequest> = new Schema(
       ref: "Location",
       required: false,
       default: null,
-      index: true,
     },
     requestedDurationDays: {
       type: Number,
@@ -62,7 +60,6 @@ const FreezeRequestSchema: Schema<IFreezeRequest> = new Schema(
       required: true,
       enum: ["PENDING", "APPROVED", "REJECTED"],
       default: "PENDING",
-      index: true,
     },
     approvedDurationDays: {
       type: Number,
@@ -95,6 +92,9 @@ const FreezeRequestSchema: Schema<IFreezeRequest> = new Schema(
 );
 
 FreezeRequestSchema.index({ memberId: 1, pkgId: 1, status: 1 });
+FreezeRequestSchema.index({ memberId: 1, createdAt: -1 });
+FreezeRequestSchema.index({ status: 1, createdAt: -1 });
+FreezeRequestSchema.index({ locationId: 1, status: 1, createdAt: -1 });
 FreezeRequestSchema.index({ createdAt: -1 });
 
 const FreezeRequest = mongoose.model<IFreezeRequest>(

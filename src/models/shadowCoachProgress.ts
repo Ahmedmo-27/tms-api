@@ -139,7 +139,6 @@ const ShadowCoachProgressSchema = new Schema<IShadowCoachProgress>(
       ref: "Coach",
       required: true,
       unique: true,
-      index: true,
     },
     userId: {
       type: Schema.Types.ObjectId,

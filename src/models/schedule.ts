@@ -41,6 +41,9 @@ const ScheduleSchema: Schema<ISchedule, ScheduleModel> = new Schema({
   classes: [Schema.Types.ObjectId],
 });
 
+ScheduleSchema.index({ date: 1 });
+ScheduleSchema.index({ classes: 1 });
+
 ScheduleSchema.static(
   "rescheduleClass",
   async function (

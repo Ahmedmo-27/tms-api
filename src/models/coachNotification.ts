@@ -24,7 +24,6 @@ const CoachNotificationSchema = new Schema<ICoachNotification>({
     type: Schema.Types.ObjectId,
     ref: "Coach",
     required: true,
-    index: true,
   },
   type: {
     type: String,
@@ -84,7 +83,6 @@ const CoachNotificationSchema = new Schema<ICoachNotification>({
   read: {
     type: Boolean,
     default: false,
-    index: true,
   },
   createdAt: {
     type: Date,
@@ -94,6 +92,7 @@ const CoachNotificationSchema = new Schema<ICoachNotification>({
 });
 
 CoachNotificationSchema.index({ coachId: 1, createdAt: -1 });
+CoachNotificationSchema.index({ coachId: 1, read: 1 });
 
 const CoachNotification = mongoose.model<ICoachNotification>(
   "CoachNotification",

@@ -51,6 +51,15 @@ const DeductionLogSchema = new Schema<IDeductionLog>({
   },
 });
 
+DeductionLogSchema.index({
+  coachId: 1,
+  memberId: 1,
+  sessionDate: -1,
+  createdAt: -1,
+});
+DeductionLogSchema.index({ memberId: 1, createdAt: -1 });
+DeductionLogSchema.index({ sessionDate: -1 });
+
 const DeductionLog = mongoose.model<IDeductionLog>(
   "DeductionLog",
   DeductionLogSchema

@@ -48,6 +48,9 @@ const ClassSchema = new Schema({
   },
 });
 
+ClassSchema.index({ category: 1 });
+ClassSchema.index({ locations: 1 });
+
 const Class = mongoose.model<IClass>("Class", ClassSchema);
 
 export default Class;

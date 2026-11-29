@@ -17,13 +17,11 @@ const WaitlistEntrySchema = new Schema<IWaitlistEntry>(
       type: Schema.Types.ObjectId,
       ref: "ScheduledClass",
       required: true,
-      index: true,
     },
     userId: {
       type: Schema.Types.ObjectId,
       ref: "User",
       required: true,
-      index: true,
     },
     joinedAt: {
       type: Date,
@@ -39,7 +37,6 @@ const WaitlistEntrySchema = new Schema<IWaitlistEntry>(
       enum: ["WAITING", "NOTIFIED", "BOOKED", "EXPIRED", "SKIPPED", "CANCELLED"],
       default: "WAITING",
       required: true,
-      index: true,
     },
     notifiedAt: {
       type: Date,
@@ -65,6 +62,13 @@ WaitlistEntrySchema.index(
     partialFilterExpression: { status: { $in: ["WAITING", "NOTIFIED"] } },
   }
 );
+WaitlistEntrySchema.index({
+  sessionId: 1,
+  status: 1,
+  position: 1,
+  joinedAt: 1,
+});
+WaitlistEntrySchema.index({ userId: 1, status: 1 });
 
 const WaitlistEntry = mongoose.model<IWaitlistEntry>("WaitlistEntry", WaitlistEntrySchema);
 
