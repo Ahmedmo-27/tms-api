@@ -23,7 +23,8 @@ import { NotificationsService } from "./notifications-service";
 import { WaitlistService } from "./waitlist-service";
 import { ShadowCoachService } from "./shadow-coach-service";
 import WaitlistEntry from "../models/waitlistEntry";
-import { startOfDateCairo, endOfDateCairo } from "../utils/timezone";
+import { CAIRO_TZ, startOfDateCairo, endOfDateCairo } from "../utils/timezone";
+import { formatInTimeZone } from "date-fns-tz";
 
 const escapeRegex = (str: string) => str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -541,6 +542,41 @@ export class SchedulerService {
         );
       }
     });
+
+    const bookedUserIds = [
+      ...new Set(
+        (scheduledClass.bookedMembers ?? [])
+          .map((m) => m.uid?.toString())
+          .filter((id): id is string => Boolean(id)),
+      ),
+    ];
+
+    if (bookedUserIds.length > 0) {
+      const displayClassTitle = classTitle || "Class";
+      const startTime = new Date(scheduledClass.startTime);
+      const dateStr = formatInTimeZone(startTime, CAIRO_TZ, "EEE, MMM d");
+      const timeStr = formatInTimeZone(startTime, CAIRO_TZ, "h:mm a");
+
+      try {
+        await NotificationsService.notifyUsers(
+          bookedUserIds,
+          "Class Cancelled",
+          `Your ${displayClassTitle} class on ${dateStr} at ${timeStr} has been cancelled.`,
+          {
+            type: "CLASS_CANCELLED",
+            scid: scid.toString(),
+            className: displayClassTitle,
+            startTime: startTime.toISOString(),
+          },
+        );
+      } catch (err) {
+        logger.error("Failed to send class cancellation notifications", {
+          scid,
+          bookedUserIds,
+          err,
+        });
+      }
+    }
   }
 
   static async editClass(
