@@ -2322,7 +2322,11 @@ MemberSchema.static(
         isSameCairoDay(pkg.pkgStartDate, pkgStartDate)
       );
     });
-    logger.info("Package Matched", p);
+    logger.info("Package Matched", {
+      status: p?.status,
+      remainingClasses: p?.remainingClasses,
+      pkgEndDate: p?.pkgEndDate,
+    });
     if (!p) throw new NotFoundError("PACKAGE_NOT_FOUND", "Package not found");
     const storedStart = p.pkgStartDate;
     if (newClasses < 0)
@@ -2399,7 +2403,11 @@ MemberSchema.static(
         isSameCairoDay(pkg.pkgStartDate, pkgStartDate)
       );
     });
-    logger.info("Package Matched", p);
+    logger.info("Package Matched", {
+      status: p?.status,
+      remainingClasses: p?.remainingClasses,
+      pkgEndDate: p?.pkgEndDate,
+    });
     if (!p) throw new NotFoundError("PACKAGE_NOT_FOUND", "Package not found");
     const storedStart = p.pkgStartDate;
     const normalizedEnd = toStoredPackageDate(newDate);

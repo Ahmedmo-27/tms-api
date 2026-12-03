@@ -8,16 +8,28 @@ const logDir = path.join(process.cwd(), 'logs');
 const useFileLogging = shouldUseFileLogging();
 const productionLike = isProductionLike();
 
-const basePrintf = format.printf(({ level, message, timestamp, ...metadata }) => {
-  let msg = `${timestamp} [${level}] : ${message}`;
-  if (Object.keys(metadata).length > 0) {
-    const sanitizedMetadata = JSON.stringify(metadata, (key, value) => {
+/**
+ * Never throws: winston formats synchronously, so an error here would surface
+ * in whatever request was logging. Mongoose documents loaded in a transaction
+ * do this, because they hold the session and through it the whole MongoClient.
+ */
+function stringifyMetadata(metadata: object): string {
+  try {
+    return JSON.stringify(metadata, (key, value) => {
       if (key === 'socket' || key === 'parser') {
         return '[Circular]';
       }
       return value;
     });
-    msg += ` ${sanitizedMetadata}`;
+  } catch (err) {
+    return `[metadata not loggable: ${(err as Error)?.name}]`;
+  }
+}
+
+const basePrintf = format.printf(({ level, message, timestamp, ...metadata }) => {
+  let msg = `${timestamp} [${level}] : ${message}`;
+  if (Object.keys(metadata).length > 0) {
+    msg += ` ${stringifyMetadata(metadata)}`;
   }
   return msg;
 });
