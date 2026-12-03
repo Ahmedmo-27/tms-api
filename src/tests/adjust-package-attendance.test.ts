@@ -76,7 +76,7 @@ describe("adjustMemberPackageClasses - PT Attendance & Scans", () => {
 
     await adjustMemberPackageClasses(mockReq, mockRes, mockNext);
 
-    expect(Member.editPackageClasses).toHaveBeenCalledWith(uid, pkgId, startDate.toISOString(), 4);
+    expect(Member.editPackageClasses).toHaveBeenCalledWith(uid, pkgId, startDate.toISOString(), 4, null);
     expect(DailyAttendance.recordPtAttendance).toHaveBeenCalledWith(
       uid,
       "10 PT with Coach",
@@ -136,7 +136,7 @@ describe("adjustMemberPackageClasses - PT Attendance & Scans", () => {
 
     await adjustMemberPackageClasses(mockReq, mockRes, mockNext);
 
-    expect(Member.editPackageClasses).toHaveBeenCalledWith(uid, pkgId, startDate.toISOString(), 4);
+    expect(Member.editPackageClasses).toHaveBeenCalledWith(uid, pkgId, startDate.toISOString(), 4, null);
     expect(DailyAttendance.recordPtAttendance).toHaveBeenCalledWith(
       uid,
       "10 PT with Coach",
@@ -189,7 +189,7 @@ describe("adjustMemberPackageClasses - PT Attendance & Scans", () => {
 
     await adjustMemberPackageClasses(mockReq, mockRes, mockNext);
 
-    expect(Member.editPackageClasses).toHaveBeenCalledWith(uid, pkgId, startDate.toISOString(), 4);
+    expect(Member.editPackageClasses).toHaveBeenCalledWith(uid, pkgId, startDate.toISOString(), 4, null);
     expect(DailyAttendance.recordPtAttendance).not.toHaveBeenCalled();
     expect(ioMock.emit).not.toHaveBeenCalled();
   });
@@ -232,7 +232,7 @@ describe("adjustMemberPackageClasses - PT Attendance & Scans", () => {
 
     await adjustMemberPackageClasses(mockReq, mockRes, mockNext);
 
-    expect(Member.editPackageClasses).toHaveBeenCalledWith(uid, pkgId, startDate.toISOString(), 6);
+    expect(Member.editPackageClasses).toHaveBeenCalledWith(uid, pkgId, startDate.toISOString(), 6, null);
     expect(DailyAttendance.recordPtAttendance).not.toHaveBeenCalled();
   });
 

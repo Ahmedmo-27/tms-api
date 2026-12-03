@@ -493,7 +493,8 @@ describe("Unit Tests: Record Previous Session Dates & Edge Cases", () => {
         uid,
         pkgId,
         startDate.toISOString(),
-        3
+        3,
+        null
       );
 
       // Verify Member.pushAdjustmentRecord called twice with the custom reason
@@ -566,7 +567,8 @@ describe("Unit Tests: Record Previous Session Dates & Edge Cases", () => {
         uid,
         pkgId,
         startDate.toISOString(),
-        0
+        0,
+        null
       );
 
       // Should mark package status COMPLETED
@@ -698,7 +700,8 @@ describe("Unit Tests: Record Previous Session Dates & Edge Cases", () => {
         uid,
         pkgId,
         startDate.toISOString(),
-        3
+        3,
+        null
       );
       expect(Member.pushAdjustmentRecord).toHaveBeenCalledTimes(2);
     });

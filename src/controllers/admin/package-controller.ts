@@ -596,7 +596,7 @@ export const adjustMemberPackageClasses = asyncHandler(async function (
   }
 
   await runInTransaction(async (session: ClientSession) => {
-    await Member.editPackageClasses(uid, pkgId, pkgStartDate, newClasses);
+    await Member.editPackageClasses(uid, pkgId, pkgStartDate, newClasses, session);
     await Member.pushAdjustmentRecord(
       uid,
       pkgId,
@@ -728,7 +728,8 @@ export const recordMemberPreviousSessions = asyncHandler(async function (
       uid,
       pkgId,
       pkg.pkgStartDate.toISOString(),
-      newClasses
+      newClasses,
+      session
     );
 
     if (newClasses === 0 && packageDoc && !isUnlimitedSpaceAccess(packageDoc.category)) {

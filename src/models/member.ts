@@ -274,7 +274,8 @@ interface IMemberstatics {
     uid: string,
     pkgId: string,
     pkgStartDate: string,
-    newClasses: number
+    newClasses: number,
+    session?: ClientSession | null
   ): Promise<void>;
   editExpiryDate(
     uid: string,
@@ -2289,10 +2290,11 @@ MemberSchema.static(
     uid: string,
     pkgId: string,
     pkgStartDate: string,
-    newClasses: number
+    newClasses: number,
+    session?: ClientSession | null
   ): Promise<void> {
     logger.info("Data", { pkgId, pkgStartDate });
-    const member = await this.findOne({ uid });
+    const member = await this.findOne({ uid }).session(session ?? null);
     if (!member) throw new NotFoundError("ERROR");
     const { isSameCairoDay } = await import("../utils/timezone");
     const p = member.packages.find((pkg) => {
@@ -2314,7 +2316,7 @@ MemberSchema.static(
     const isFrozen = p.status === "FROZEN" || Boolean(p.freezeInfo?.isFrozen);
     let targetStatus: "ACTIVE" | "EXPIRED" | "COMPLETED" | "FROZEN" | "DELETED" = p.status;
 
-    const catalogDoc = await Package.findById(pkgId);
+    const catalogDoc = await Package.findById(pkgId).session(session ?? null);
     const isSpace = catalogDoc ? isUnlimitedSpaceAccess(catalogDoc.category) : false;
 
     if (p.status !== "DELETED") {
@@ -2352,6 +2354,7 @@ MemberSchema.static(
             "pkg.pkgStartDate": storedStart,
           },
         ],
+        ...(session ? { session } : {}),
       }
     );
   }
