@@ -21,6 +21,7 @@ import Package, {
 } from "./package";
 import ScheduledClass from "./scheduledClass";
 import { memberPackageGrantsAccessAtLocation } from "../utils/open-gym-location";
+import { SCAN_ERROR_MESSAGES } from "../utils/error-messages";
 import {
   bookingPackageErrorMessage,
   resolveBookingPackageFailure,
@@ -1487,7 +1488,28 @@ MemberSchema.static(
       (p) => pkgIds.includes(p.pkgId.toString()) && p.status === "ACTIVE"
     );
 
+    const alreadyRecorded = () => {
+      io.emit("FAILED-SCAN", {
+        code: "ATTENDANCE_ALREADY_RECORDED",
+        message: SCAN_ERROR_MESSAGES.PT_ATTENDANCE_ALREADY_RECORDED,
+        member: (member.uid as any).name,
+      });
+      return new ConflictError(
+        "ATTENDANCE_ALREADY_RECORDED",
+        SCAN_ERROR_MESSAGES.PT_ATTENDANCE_ALREADY_RECORDED
+      );
+    };
+
     if (memberPkgs.length <= 0) {
+      // Today's check-in may have used the last session and closed the package.
+      if (
+        member.ptAttendance?.some(
+          (a) => a.date === today && pkgIds.includes(a.pkgId.toString())
+        )
+      ) {
+        throw alreadyRecorded();
+      }
+
       const candidatePkgs = member.packages
         .filter(
           (p) => pkgIds.includes(p.pkgId.toString()) && p.status !== "DELETED"
@@ -1615,10 +1637,7 @@ MemberSchema.static(
       }).session(session);
 
       if (alreadyAttended) {
-        logger.info(
-          `Duplicate attendance ignored for ${uid}, pkg ${pkg.pkgId}`
-        );
-        return null;
+        throw alreadyRecorded();
       }
 
       // 🧩 Step 2 — Record attendance atomically

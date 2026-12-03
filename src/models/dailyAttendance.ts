@@ -88,6 +88,12 @@ type DailyAttendanceModel = Model<IDailyAttendance> & {
     at?: Date,
     invitation?: OpenGymInvitationLink,
   ): Promise<{ dayId: string; rowId: string }>;
+  hasSuccessfulRowSince(
+    uid: string,
+    source: "ptAttendance" | "openGymAttendance",
+    since: Date,
+    locationId?: string,
+  ): Promise<boolean>;
   hasSuccessfulOpenGymToday(
     uid: string,
     locationId?: string,
@@ -271,6 +277,32 @@ DailyAttendanceSchema.static(
       );
     }
     return { dayId: String(day._id), rowId: newRowId.toString() };
+  }
+);
+
+/** Whether the member has a successful row timed between `since` and now. */
+DailyAttendanceSchema.static(
+  "hasSuccessfulRowSince",
+  async function (
+    uid: string,
+    source: "ptAttendance" | "openGymAttendance",
+    since: Date,
+    locationId?: string,
+  ): Promise<boolean> {
+    const found = await this.exists({
+      date: { $gte: utcDayBounds(since).start },
+      [source]: {
+        $elemMatch: {
+          uid: new mongoose.Types.ObjectId(uid),
+          status: "SUCCESS",
+          time: { $gte: since, $lte: new Date() },
+          ...(locationId
+            ? { locationId: new mongoose.Types.ObjectId(locationId) }
+            : {}),
+        },
+      },
+    });
+    return Boolean(found);
   }
 );
 

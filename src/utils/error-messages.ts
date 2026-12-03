@@ -41,6 +41,8 @@ export const SCAN_ERROR_MESSAGES = {
     "Open gym attendance has already been recorded for you today at this branch.",
   ATTENDANCE_ALREADY_RECORDED_GENERIC:
     "Open gym attendance has already been recorded for you today.",
+  PT_ATTENDANCE_ALREADY_RECORDED:
+    "Your personal training attendance has already been recorded for today.",
   MEMBER_NOT_FOUND: "Your member account could not be found. Please sign in again.",
   PACKAGE_NOT_FOUND:
     "No eligible open gym package is configured. Please contact staff.",

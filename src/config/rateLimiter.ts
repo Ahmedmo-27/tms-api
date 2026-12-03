@@ -1,3 +1,5 @@
+import crypto from "crypto";
+import jwt from "jsonwebtoken";
 import rateLimit from "express-rate-limit";
 import { RequestHandler, Request, Response } from "express";
 import logger from "./logger";
@@ -6,6 +8,29 @@ const isTest = process.env.NODE_ENV === "test";
 
 // No-op middleware used in place of all rate limiters during testing
 const noopLimiter: RequestHandler = (_req, _res, next) => next();
+
+/**
+ * One bucket per signed-in session; everyone else is counted by IP.
+ *
+ * The whole token is hashed: every JWT we issue starts with the same header, so
+ * a prefix of it is identical for all users. The signature is checked so that
+ * made-up tokens cannot be used to get a fresh quota. Expiry is ignored because
+ * member tokens never expire; authenticateUser decides who is let in.
+ */
+export function defaultLimiterKey(req: Request): string {
+  const auth = req.headers.authorization;
+  const secret = process.env.JWT_SECRET;
+  if (secret && auth?.startsWith("Bearer ")) {
+    const token = auth.slice(7);
+    try {
+      jwt.verify(token, secret, { ignoreExpiration: true });
+      return `token:${crypto.createHash("sha256").update(token).digest("hex")}`;
+    } catch {
+      // Not one of our tokens: fall through to the IP bucket.
+    }
+  }
+  return req.ip || req.socket.remoteAddress || "global_ip";
+}
 
 /**
  * 1. Default API Limiter:
@@ -24,14 +49,7 @@ export const defaultLimiter = isTest
         }
         return 300;
       },
-      keyGenerator: (req: Request) => {
-        const auth = req.headers.authorization;
-        if (auth && auth.startsWith("Bearer ")) {
-          // Key by token prefix so studio Wi-Fi IP is not shared across all staff members
-          return auth.slice(7, 39);
-        }
-        return req.ip || req.socket.remoteAddress || "global_ip";
-      },
+      keyGenerator: defaultLimiterKey,
       standardHeaders: true,
       legacyHeaders: false,
       handler: (req: Request, res: Response) => {
