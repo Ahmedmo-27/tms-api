@@ -28,6 +28,10 @@ jest.mock("../models/coachNotification");
 jest.mock("../models/ticket");
 jest.mock("../models/deductionLog");
 jest.mock("../models/location");
+jest.mock("../models/nonUserBookings", () => ({
+  __esModule: true,
+  default: { find: jest.fn().mockResolvedValue([]) },
+}));
 jest.mock("../utils/transaction", () => ({
   runInTransaction: jest.fn().mockImplementation(async (callback) => {
     return callback(null);
@@ -86,6 +90,8 @@ describe("Coach Dashboard & Service Performance", () => {
         hasScheduledClasses: true,
         scansCategories: [],
         canViewPtReports: false,
+        isShadowCoach: false,
+        currentPhase: 1,
       });
     });
   });
@@ -535,13 +541,12 @@ describe("Coach Dashboard & Service Performance", () => {
         select: jest.fn().mockResolvedValue([]),
       });
 
-      // ScheduledClass.find chains: .populate(locationId).populate(coachId).sort()
-      const sortMock = jest.fn().mockResolvedValue(mockScheduledClasses);
-      const populate2Mock = jest.fn().mockReturnValue({ sort: sortMock });
-      const populate1Mock = jest.fn().mockReturnValue({ populate: populate2Mock });
-      (ScheduledClass.find as jest.Mock).mockReturnValue({
-        populate: populate1Mock,
-      });
+      // ScheduledClass.find chains any number of .populate() calls, then .sort()
+      const scheduleQuery = {
+        populate: jest.fn().mockReturnThis(),
+        sort: jest.fn().mockResolvedValue(mockScheduledClasses),
+      };
+      (ScheduledClass.find as jest.Mock).mockReturnValue(scheduleQuery);
 
       (Class.find as jest.Mock).mockResolvedValue([
         { _id: classId, title: "HIIT Workout", category: "STUDIO" },
@@ -625,14 +630,15 @@ describe("Coach Dashboard & Service Performance", () => {
             packages: [{ pkgId, status: "ACTIVE", remainingClasses: 2, pkgStartDate: new Date(), pkgEndDate: new Date(Date.now() + 2 * 86400000) }],
           },
         ]),
+        select: jest.fn().mockReturnValue({ lean: jest.fn().mockResolvedValue([]) }),
       });
 
       (Package.find as jest.Mock).mockResolvedValue([
         { _id: pkgId, name: "PT Package", category: "PERSONAL_TRAINING", coachId: coachDocId },
       ]);
 
-      (DailyAttendance.findOne as jest.Mock).mockReturnValue({
-        populate: jest.fn().mockResolvedValue(null),
+      (DailyAttendance.find as jest.Mock).mockReturnValue({
+        populate: jest.fn().mockResolvedValue([]),
       });
 
       (Ticket.countDocuments as jest.Mock).mockResolvedValue(2);
@@ -698,8 +704,12 @@ describe("Coach Dashboard & Service Performance", () => {
       const member2Id = new Types.ObjectId();
       const otherMemberId = new Types.ObjectId();
 
-      (DailyAttendance.findOne as jest.Mock).mockReturnValue({
-        populate: jest.fn().mockResolvedValue({
+      (Member.find as jest.Mock).mockReturnValue({
+        select: jest.fn().mockReturnValue({ lean: jest.fn().mockResolvedValue([]) }),
+      });
+
+      (DailyAttendance.find as jest.Mock).mockReturnValue({
+        populate: jest.fn().mockResolvedValue([{
           ptAttendance: [
             {
               uid: { _id: member1Id, name: "Trainee One", phoneNumber: "0101111" },
@@ -721,7 +731,7 @@ describe("Coach Dashboard & Service Performance", () => {
               status: "SUCCESS",
             },
           ],
-        }),
+        }]),
       });
 
       const results = await CoachService.getPtAttendance(coachDocId, new Date("2026-09-20"));

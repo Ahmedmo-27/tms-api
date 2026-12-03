@@ -17,7 +17,7 @@ describe("Booking Credits Deduction & Cancellation Refund Suite", () => {
   describe("1. Member.saveBooking - Multi-Credit Balance Validation & Atomicity", () => {
     it("rejects booking when active package has only 1 credit remaining and class requires 2 credits", async () => {
       const pkgStartDate = new Date("2026-09-01T12:00:00.000Z");
-      const pkgEndDate = new Date("2026-12-01T12:00:00.000Z");
+      const pkgEndDate = new Date("2099-12-01T12:00:00.000Z");
 
       const mockMember: any = {
         uid: new Types.ObjectId(uid),
@@ -80,7 +80,7 @@ describe("Booking Credits Deduction & Cancellation Refund Suite", () => {
 
     it("allows booking when active package has 2 credits and class requires 2 credits, pushing pkgId and pkgStartDate", async () => {
       const pkgStartDate = new Date("2026-09-01T12:00:00.000Z");
-      const pkgEndDate = new Date("2026-12-01T12:00:00.000Z");
+      const pkgEndDate = new Date("2099-12-01T12:00:00.000Z");
 
       const mockMember: any = {
         uid: new Types.ObjectId(uid),
@@ -175,7 +175,7 @@ describe("Booking Credits Deduction & Cancellation Refund Suite", () => {
 
     it("allows booking 1-credit Mat Pilates when member has 1 credit remaining", async () => {
       const pkgStartDate = new Date("2026-09-01T12:00:00.000Z");
-      const pkgEndDate = new Date("2026-12-01T12:00:00.000Z");
+      const pkgEndDate = new Date("2099-12-01T12:00:00.000Z");
 
       const mockMember: any = {
         uid: new Types.ObjectId(uid),
@@ -234,7 +234,7 @@ describe("Booking Credits Deduction & Cancellation Refund Suite", () => {
   describe("2. Member.removeBooking - Multi-Credit Refund & Package Isolation", () => {
     it("returns points=2 when cancelling a 2-credit Reformer Pilates class", async () => {
       const pkgStartDate = new Date("2026-09-01T12:00:00.000Z");
-      const pkgEndDate = new Date("2026-12-01T12:00:00.000Z");
+      const pkgEndDate = new Date("2099-12-01T12:00:00.000Z");
 
       const mockMember: any = {
         uid: new Types.ObjectId(uid),
@@ -319,7 +319,7 @@ describe("Booking Credits Deduction & Cancellation Refund Suite", () => {
       const expiredStart = new Date("2026-03-01T12:00:00.000Z");
       const expiredEnd = new Date("2026-05-01T12:00:00.000Z");
       const activeStart = new Date("2026-09-01T12:00:00.000Z");
-      const activeEnd = new Date("2026-12-01T12:00:00.000Z");
+      const activeEnd = new Date("2099-12-01T12:00:00.000Z");
 
       const mockMember: any = {
         uid: new Types.ObjectId(uid),
@@ -412,7 +412,7 @@ describe("Booking Credits Deduction & Cancellation Refund Suite", () => {
             name: "10 Studio",
             remainingClasses: 1,
             pkgStartDate: new Date("2026-09-01"),
-            pkgEndDate: new Date("2026-12-01"),
+            pkgEndDate: new Date("2099-12-01"),
             status: "ACTIVE",
           },
         ],
@@ -432,7 +432,7 @@ describe("Booking Credits Deduction & Cancellation Refund Suite", () => {
             name: "10 Studio",
             remainingClasses: 2,
             pkgStartDate: new Date("2026-09-01"),
-            pkgEndDate: new Date("2026-12-01"),
+            pkgEndDate: new Date("2099-12-01"),
             status: "ACTIVE",
           },
         ],
