@@ -1599,6 +1599,7 @@ MemberSchema.static(
                 "pkg.pkgStartDate": new Date(pkg.pkgStartDate),
               },
             ],
+            session,
           }
         );
         continue;
