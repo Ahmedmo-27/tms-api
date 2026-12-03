@@ -1,6 +1,16 @@
 import mongoose from "mongoose";
 
-const PROD_URI = "mongodb://yasserziad59_db_user:UHSM9oTJOnPT1r2x@ac-ynhcti6-shard-00-00.nenjvkr.mongodb.net:27017,ac-ynhcti6-shard-00-01.nenjvkr.mongodb.net:27017,ac-ynhcti6-shard-00-02.nenjvkr.mongodb.net:27017/TMS_PROD?ssl=true&replicaSet=atlas-vmtjfi-shard-0&authSource=admin&appName=Cluster0";
+const PROD_URI: string = (() => {
+  const uri = process.env.MONGO_URI;
+  if (!uri) {
+    throw new Error(
+      "MONGO_URI is not set. This script reads a live database, so the " +
+        "connection string must come from the environment: " +
+        "MONGO_URI=... npx ts-node ./src/scripts/check_missing_members.ts",
+    );
+  }
+  return uri;
+})();
 
 async function checkMissingMembers() {
   try {
