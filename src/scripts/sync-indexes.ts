@@ -23,6 +23,7 @@ import Coach from "../models/coach";
 import CoachNotification from "../models/coachNotification";
 import DailyAttendance from "../models/dailyAttendance";
 import DeductionLog from "../models/deductionLog";
+import MemberNote from "../models/memberNote";
 import EmailLog from "../models/emailLog";
 import FreezeRequest from "../models/freezeRequest";
 import Location from "../models/location";
@@ -58,6 +59,7 @@ export const ALL_MODELS: Model<any>[] = [
   CoachNotification,
   DailyAttendance,
   DeductionLog,
+  MemberNote,
   EmailLog,
   FreezeRequest,
   Location,
