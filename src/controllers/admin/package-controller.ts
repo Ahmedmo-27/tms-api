@@ -694,20 +694,14 @@ export const recordMemberPreviousSessions = asyncHandler(async function (
   }
 
   const packageDoc = await Package.findById(pkgId);
-  const isMixed = packageDoc?.category === "MIXED";
-  const sessionsToDeduct = isMixed
-    ? normalizedDates.filter(
-        (d) =>
-          !d.isOpenGym &&
-          d.classId !== "OPEN_GYM" &&
-          d.className?.toLowerCase() !== "open gym"
-      ).length
-    : normalizedDates.length;
+  const sessionsToDeduct = normalizedDates.filter(
+    (d) => !SubscriptionsService.isFreeOpenGymVisit(packageDoc, d)
+  ).length;
 
   if (sessionsToDeduct > pkg.remainingClasses) {
     throw new BadRequestError(
       "INSUFFICIENT_CLASSES",
-      `Cannot record ${normalizedDates.length} sessions. Only ${pkg.remainingClasses} classes remaining.`
+      `Cannot record ${sessionsToDeduct} sessions. Only ${pkg.remainingClasses} classes remaining.`
     );
   }
 

@@ -1753,8 +1753,31 @@ MemberSchema.static(
     if (!member)
       throw new NotFoundError("MEMBER_NOT_FOUND", "Member not found");
 
-    let memberPkgs = member.packages.filter(
-      (p) => pkgIds.includes(p.pkgId.toString()) && p.status === "ACTIVE"
+    // Stored status can lag: legacy rows use mixed case ("Active"), and an in-date
+    // package may be flagged COMPLETED once its classes run out even though its
+    // open gym access lasts until the end date.
+    const spacePkgs = member.packages.filter((p) =>
+      pkgIds.includes(p.pkgId.toString())
+    );
+    const completedPkgs = spacePkgs.filter(
+      (p) =>
+        p.status?.toUpperCase() === "COMPLETED" && !isPackageExpired(p.pkgEndDate)
+    );
+    const unlimitedPkgIds = new Set(
+      completedPkgs.length > 0
+        ? (
+            await Package.find({
+              _id: { $in: completedPkgs.map((p) => p.pkgId) },
+            }).session(session)
+          )
+            .filter((p) => isUnlimitedSpaceAccess(p.category))
+            .map((p) => p._id.toString())
+        : []
+    );
+    let memberPkgs = spacePkgs.filter(
+      (p) =>
+        p.status?.toUpperCase() === "ACTIVE" ||
+        (completedPkgs.includes(p) && unlimitedPkgIds.has(p.pkgId.toString()))
     );
 
     if (memberPkgs.length <= 0) {
@@ -1977,7 +2000,7 @@ MemberSchema.static(
               {
                 "pkg.pkgId": new Types.ObjectId(pkg.pkgId),
                 "pkg.pkgStartDate": new Date(pkg.pkgStartDate),
-                "pkg.status": "ACTIVE",
+                "pkg.status": pkg.status,
                 "pkg.remainingClasses": { $gt: 0 },
                 "pkg.pkgEndDate": { $gte: activeEndDateBound() },
               },

@@ -93,6 +93,21 @@ export class SubscriptionsService {
     return normalized;
   }
 
+  /**
+   * Whether a past session is an open gym visit that costs no class credit.
+   * On packages bundling classes with open gym (e.g. Spacer Mix) the credits are
+   * for classes only, so a visit is free, exactly like a live open gym scan.
+   */
+  static isFreeOpenGymVisit(
+    pkg: { category?: string; opensClasses?: unknown[] } | null | undefined,
+    item: PreviousSessionInputRecord,
+  ): boolean {
+    if (!pkg?.category || !isUnlimitedSpaceAccess(pkg.category)) return false;
+    const includesClasses =
+      pkg.category === "MIXED" || (pkg.opensClasses?.length ?? 0) > 0;
+    return includesClasses && Boolean(item.isOpenGym);
+  }
+
   static async linkGuestRecordsToMember(
     uid: string,
     phoneNumber: string,
@@ -264,6 +279,7 @@ export class SubscriptionsService {
       (!hasClasses && !isPtPackage);
 
     if (isOpenGymSession) {
+      const isFreeVisit = SubscriptionsService.isFreeOpenGymVisit(packageDoc, item);
       try {
         await DailyAttendance.recordOpenGymAttendance(
           uid,
@@ -281,7 +297,9 @@ export class SubscriptionsService {
           (err instanceof ConflictError &&
             (err as any).code === "ATTENDANCE_ALREADY_RECORDED")
         ) {
-          // Already recorded for this date, ignore duplicate error
+          // Already recorded for this date, ignore duplicate error. A free visit
+          // moves no credit, so there is nothing left to log either.
+          if (isFreeVisit) return;
         } else {
           throw err;
         }
@@ -298,9 +316,9 @@ export class SubscriptionsService {
         {
           date: new Date(),
           attendanceDate: pastDate,
-          source: "ADMIN",
+          source: isFreeVisit ? "SPACE_WALK" : "ADMIN",
           type: "DEDUCT",
-          amount: 1,
+          amount: isFreeVisit ? 0 : 1,
           className: displayClassName,
           reason:
             reason?.trim() ||
@@ -894,14 +912,9 @@ export class SubscriptionsService {
 
       const previousDeductCount =
         normalizedPreviousDates.length > 0
-          ? (pkg.category === "MIXED"
-              ? normalizedPreviousDates.filter(
-                  (d) =>
-                    !d.isOpenGym &&
-                    d.classId !== "OPEN_GYM" &&
-                    d.className?.toLowerCase() !== "open gym"
-                ).length
-              : normalizedPreviousDates.length)
+          ? normalizedPreviousDates.filter(
+              (d) => !SubscriptionsService.isFreeOpenGymVisit(pkg, d)
+            ).length
           : pendingDeduction
           ? 1
           : 0;

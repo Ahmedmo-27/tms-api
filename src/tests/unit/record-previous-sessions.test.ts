@@ -1660,7 +1660,8 @@ describe("Unit Tests: Record Previous Session Dates & Edge Cases", () => {
         expect.objectContaining({
           className: "Open Gym",
           type: "DEDUCT",
-          amount: 1,
+          source: "SPACE_WALK",
+          amount: 0,
         }),
         null
       );
