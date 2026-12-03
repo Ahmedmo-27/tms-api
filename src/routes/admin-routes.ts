@@ -86,6 +86,12 @@ import {
   updateMember,
 } from "../controllers/admin/member-controller";
 import {
+  addMemberNote,
+  deleteMemberNote,
+  listMemberNotes,
+  updateMemberNote,
+} from "../controllers/admin/member-note-controller";
+import {
   getAttendanceHistory,
   getOwedPtSessions,
   settleOwedPtSession,
@@ -225,6 +231,31 @@ adminRoutes.patch(
   authorizeUser(["management", "branch_admin"]),
   invalidateCache([CacheTags.members, CacheTags.memberPackages]),
   updateMember
+);
+// Private staff notes about a member. Never cached, never sent to members.
+adminRoutes.get(
+  "/member/:id/notes",
+  authenticateUser,
+  authorizeUser(["management", "branch_admin"]),
+  listMemberNotes
+);
+adminRoutes.post(
+  "/member/:id/notes",
+  authenticateUser,
+  authorizeUser(["management", "branch_admin"]),
+  addMemberNote
+);
+adminRoutes.patch(
+  "/member/:id/notes/:noteId",
+  authenticateUser,
+  authorizeUser(["management", "branch_admin"]),
+  updateMemberNote
+);
+adminRoutes.delete(
+  "/member/:id/notes/:noteId",
+  authenticateUser,
+  authorizeUser(["management", "branch_admin"]),
+  deleteMemberNote
 );
 adminRoutes.get(
   "/pending-members",

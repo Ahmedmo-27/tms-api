@@ -12,6 +12,7 @@ jest.mock("../models/member");
 jest.mock("../models/package");
 jest.mock("../models/location");
 jest.mock("../models/dailyAttendance");
+jest.mock("../models/payment");
 jest.mock("../utils/transaction");
 jest.mock("../config/logger", () => ({
   info: jest.fn(),

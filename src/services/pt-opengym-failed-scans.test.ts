@@ -14,6 +14,15 @@ jest.mock("../models/member");
 jest.mock("../models/package");
 jest.mock("../models/location");
 jest.mock("../models/dailyAttendance");
+jest.mock("../models/payment");
+jest.mock("../models/owedPtSession", () => ({
+  __esModule: true,
+  default: {
+    deleteOne: jest.fn(() => ({
+      session: jest.fn().mockResolvedValue({ deletedCount: 0 }),
+    })),
+  },
+}));
 jest.mock("../utils/transaction");
 jest.mock("../config/logger", () => ({
   info: jest.fn(),

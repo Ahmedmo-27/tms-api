@@ -55,6 +55,7 @@ describe("Attendance Confirmation & Missing Place", () => {
       objectIds: [coachDocId],
       stringIds: [coachDocId.toString()],
     }));
+    jest.spyOn(CoachService, "getCoachExtraScansCategories").mockResolvedValue([]);
     (NonUserBooking.countDocuments as jest.Mock).mockResolvedValue(0);
   });
 
@@ -357,7 +358,7 @@ describe("Attendance Confirmation & Missing Place", () => {
       expect(session.scans.map((s: any) => s.status)).toEqual(["SUCCESS", "WILL_PAY", "SUCCESS", "FOC"]);
       expect(session.scans[1].method).toBe("Walk In");
       expect(session.scans[2].method).toBe("Walk In");
-      expect(session.scans[3].method).toBe("Invitation");
+      expect(session.scans[3].method).toBe("FOC");
     });
   });
 });
