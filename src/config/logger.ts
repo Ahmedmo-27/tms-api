@@ -1,78 +1,83 @@
-import winston, { format, transports } from 'winston';
+import fs from 'fs';
 import path from 'path';
+import winston, { format, transports } from 'winston';
+import { isProductionLike, shouldUseFileLogging } from './logger-env';
 
 const logDir = path.join(process.cwd(), 'logs');
 
-const logger = winston.createLogger({
-  level: process.env.NODE_ENV === 'production' ? 'info' : 'debug',
-  format: format.combine(
-    format.timestamp({
-      format: 'YYYY-MM-DD HH:mm:ss'
-    }),
-    format.errors({ stack: true }),
-    format.printf(({ level, message, timestamp, ...metadata }) => {
-      let msg = `${timestamp} [${level}] : ${message}`;
-      if (Object.keys(metadata).length > 0) {
-        // Safely handle circular references
-        const sanitizedMetadata = JSON.stringify(metadata, (key, value) => {
-          if (key === 'socket' || key === 'parser') {
-            return '[Circular]';
-          }
-          return value;
-        });
-        msg += ` ${sanitizedMetadata}`;
+const useFileLogging = shouldUseFileLogging();
+const productionLike = isProductionLike();
+
+const basePrintf = format.printf(({ level, message, timestamp, ...metadata }) => {
+  let msg = `${timestamp} [${level}] : ${message}`;
+  if (Object.keys(metadata).length > 0) {
+    const sanitizedMetadata = JSON.stringify(metadata, (key, value) => {
+      if (key === 'socket' || key === 'parser') {
+        return '[Circular]';
       }
-      return msg;
-    })
-  ),
-  transports: [
-    new transports.Console({
-      format: format.combine(
-        format.colorize(),
-        format.printf(({ level, message, timestamp, ...metadata }) => {
-          let msg = `${timestamp} [${level}] : ${message}`;
-          if (Object.keys(metadata).length > 0) {
-            // Safely handle circular references
-            const sanitizedMetadata = JSON.stringify(metadata, (key, value) => {
-              if (key === 'socket' || key === 'parser') {
-                return '[Circular]';
-              }
-              return value;
-            });
-            msg += ` ${sanitizedMetadata}`;
-          }
-          return msg;
-        })
-      )
-    }),
-    
-    // Error log file
-    new transports.File({ 
+      return value;
+    });
+    msg += ` ${sanitizedMetadata}`;
+  }
+  return msg;
+});
+
+const consoleFormat = format.combine(format.colorize(), basePrintf);
+
+const loggerTransports: winston.transport[] = [
+  new transports.Console({ format: consoleFormat }),
+];
+
+if (useFileLogging) {
+  fs.mkdirSync(logDir, { recursive: true });
+  loggerTransports.push(
+    new transports.File({
       filename: path.join(logDir, 'error.log'),
       level: 'error',
       maxsize: 5242880, // 5MB
       maxFiles: 5,
     }),
-    
-    // Combined log file
-    new transports.File({ 
+    new transports.File({
       filename: path.join(logDir, 'combined.log'),
       maxsize: 5242880, // 5MB
       maxFiles: 5,
     })
-  ],
-  // Prevent winston from exiting on error
-  exitOnError: false
+  );
+}
+
+const exceptionHandlers: winston.transport[] = useFileLogging
+  ? [
+      new transports.File({
+        filename: path.join(logDir, 'exceptions.log'),
+      }),
+      new transports.Console({ format: consoleFormat }),
+    ]
+  : [new transports.Console({ format: consoleFormat })];
+
+const rejectionHandlers: winston.transport[] = useFileLogging
+  ? [
+      new transports.File({
+        filename: path.join(logDir, 'rejections.log'),
+      }),
+      new transports.Console({ format: consoleFormat }),
+    ]
+  : [new transports.Console({ format: consoleFormat })];
+
+const logger = winston.createLogger({
+  level: productionLike ? 'info' : 'debug',
+  format: format.combine(
+    format.timestamp({
+      format: 'YYYY-MM-DD HH:mm:ss',
+    }),
+    format.errors({ stack: true }),
+    basePrintf
+  ),
+  transports: loggerTransports,
+  exceptionHandlers,
+  rejectionHandlers,
+  // Prevent winston from exiting on transport errors
+  exitOnError: false,
 });
 
-// Add exception handling
-logger.exceptions.handle(
-  new transports.File({ filename: path.join(logDir, 'exceptions.log') })
-);
-
-// Add rejection handling
-logger.rejections.handle(
-  new transports.File({ filename: path.join(logDir, 'rejections.log') })
-);
-
+export { shouldUseFileLogging } from './logger-env';
 export default logger;
