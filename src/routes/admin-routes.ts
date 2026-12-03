@@ -26,6 +26,7 @@ import {
   setOpenGymDropInPrice,
   recordOpenGymMemberDropIn,
   recordOpenGymGuestDropIn,
+  useOpenGymInvitation,
   getPtDropInPrice,
   listPtDropInPrices,
   setPtDropInPrice,
@@ -444,7 +445,12 @@ adminRoutes.patch(
   "/scans/:source/:parentId/:rowId",
   authenticateUser,
   authorizeUser(["management", "branch_admin"]),
-  invalidateCache([CacheTags.attendance, CacheTags.schedule]),
+  invalidateCache([
+    CacheTags.attendance,
+    CacheTags.schedule,
+    CacheTags.members,
+    CacheTags.memberPackages,
+  ]),
   updateScanRow
 );
 
@@ -452,7 +458,12 @@ adminRoutes.delete(
   "/scans/:source/:parentId/:rowId",
   authenticateUser,
   authorizeUser(["management", "branch_admin"]),
-  invalidateCache([CacheTags.attendance, CacheTags.schedule]),
+  invalidateCache([
+    CacheTags.attendance,
+    CacheTags.schedule,
+    CacheTags.members,
+    CacheTags.memberPackages,
+  ]),
   deleteScanRow
 );
 
@@ -460,7 +471,12 @@ adminRoutes.post(
   "/scans/:source/:parentId/:rowId/move-class",
   authenticateUser,
   authorizeUser(["management", "branch_admin"]),
-  invalidateCache([CacheTags.attendance, CacheTags.schedule]),
+  invalidateCache([
+    CacheTags.attendance,
+    CacheTags.schedule,
+    CacheTags.members,
+    CacheTags.memberPackages,
+  ]),
   moveScanToClass
 );
 
@@ -510,6 +526,16 @@ adminRoutes.post(
   authorizeUser(["management", "branch_admin"]),
   invalidateCache([CacheTags.attendance]),
   recordOpenGymGuestDropIn
+);
+
+// Spends one of a member's open gym invitations and checks the guest in.
+// Undo by deleting the guest's row through DELETE /scans/open-gym/...
+adminRoutes.post(
+  "/openGym/invitation",
+  authenticateUser,
+  authorizeUser(["management", "branch_admin"]),
+  invalidateCache([CacheTags.attendance, CacheTags.members, CacheTags.memberPackages]),
+  useOpenGymInvitation
 );
 
 adminRoutes.get(
@@ -713,7 +739,8 @@ adminRoutes.patch(
   "/packages/:id",
   authenticateUser,
   authorizeUser(["management", "branch_admin"]),
-  invalidateCache([CacheTags.packages]),
+  // Member pages show catalog values too, such as the invitation allowance.
+  invalidateCache([CacheTags.packages, CacheTags.members, CacheTags.memberPackages]),
   updatePackage
 );
 

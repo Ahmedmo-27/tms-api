@@ -13,6 +13,7 @@ import { runInTransaction } from "../utils/transaction";
 import { cairoDateKey } from "../utils/timezone";
 import { normalizePhoneNumber } from "../utils/phone";
 import { resolvePackageStatus } from "./package-status-service";
+import { OpenGymInvitationService } from "./open-gym-invitation-service";
 import logger from "../config/logger";
 
 /**
@@ -564,6 +565,7 @@ export class ScanAdminService {
 
       if (restoreSession) {
         await revertEffect(ref.source, effect, session, ref.parentId);
+        await OpenGymInvitationService.returnInvitation(row, session);
       } else if (ref.source === "class" && effect.uid) {
         // restoreSession=false keeps booking/charges intact, but clears attendance
         await Member.updateOne(
@@ -810,6 +812,13 @@ export class ScanAdminService {
         );
       }
 
+      if (row.invitedBy && changes.status && changes.status !== "SUCCESS") {
+        throw new BadRequestError(
+          "INVITED_GUEST_STATUS",
+          "This guest used a member's invitation. Delete the check-in to return the invitation",
+        );
+      }
+
       const statusBefore = readStatus(ref.source, row, false);
       const before: ScanEffect = {
         uid: row.uid?.toString(),
@@ -932,6 +941,23 @@ export class ScanAdminService {
       if (changes.status) writeStatus(ref.source, row, after.status, false);
       if (changes.guestName !== undefined) row.guestName = changes.guestName;
       if (changes.guestPhone !== undefined) row.guestPhone = changes.guestPhone;
+
+      if (row.invitedBy) {
+        if (row.uid && (changes.uid || changes.pkgId)) {
+          // Now charged to a member's own package, so the invitation was not needed.
+          await OpenGymInvitationService.returnInvitation(row, session);
+          row.invitedBy = undefined;
+          row.invitedByPackageId = undefined;
+        } else if (changes.guestName !== undefined || changes.guestPhone !== undefined) {
+          if (!row.guestName?.trim() || !row.guestPhone?.trim()) {
+            throw new BadRequestError(
+              "GUEST_DETAILS_REQUIRED",
+              "An invited guest needs a name and phone number",
+            );
+          }
+          await OpenGymInvitationService.syncGuestDetails(row, session);
+        }
+      }
 
       if (ref.source === "pt") {
         if (changes.coachId) {
@@ -1173,6 +1199,8 @@ export class ScanAdminService {
 
       // Remove row from old parent if not walk-in
       if (!isNonUserBooking) {
+        // Invitations cover open gym only, so leaving it returns the invitation.
+        await OpenGymInvitationService.returnInvitation(row, session);
         (oldParent[arrayPath] as any).pull({ _id: new Types.ObjectId(ref.rowId) });
         await oldParent.save({ session });
       }

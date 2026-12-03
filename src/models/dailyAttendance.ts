@@ -2,6 +2,14 @@ import mongoose, { Document, Schema, ClientSession, Model } from "mongoose";
 import { ConflictError } from "../core/ApiError";
 import { Server } from "http";
 
+/** Links an invited guest's open gym row to the member who paid for it. */
+export interface OpenGymInvitationLink {
+  /** Inviting member (User id). */
+  invitedBy: string;
+  /** Subdocument id of the inviter's package the invitation came from. */
+  invitedByPackageId: string;
+}
+
 export interface IDailyAttendance extends Document {
   date: Date;
   ptAttendance: [
@@ -29,6 +37,9 @@ export interface IDailyAttendance extends Document {
       locationId?: mongoose.Types.ObjectId;
       /** Catalog package the visit was charged to; absent on rows predating this field. */
       pkgId?: mongoose.Types.ObjectId;
+      /** Set on guests checked in with a member's invitation. */
+      invitedBy?: mongoose.Types.ObjectId;
+      invitedByPackageId?: mongoose.Types.ObjectId;
     }
   ];
 }
@@ -75,7 +86,8 @@ type DailyAttendanceModel = Model<IDailyAttendance> & {
     io: Server,
     locationId?: string,
     at?: Date,
-  ): Promise<void>;
+    invitation?: OpenGymInvitationLink,
+  ): Promise<{ dayId: string; rowId: string }>;
   hasSuccessfulOpenGymToday(
     uid: string,
     locationId?: string,
@@ -125,6 +137,8 @@ const DailyAttendanceSchema: Schema<IDailyAttendance, DailyAttendanceModel> =
         status: { type: String, enum: ["SUCCESS", "FAILED", "WILL_PAY", "FOC"], default: "SUCCESS" },
         locationId: { type: Schema.Types.ObjectId, ref: "Location", default: null },
         pkgId: { type: Schema.Types.ObjectId, ref: "Package", default: null },
+        invitedBy: { type: Schema.Types.ObjectId, ref: "User" },
+        invitedByPackageId: { type: Schema.Types.ObjectId },
       },
     ],
   });
@@ -412,7 +426,8 @@ DailyAttendanceSchema.static(
     io: Server,
     locationId?: string,
     at?: Date,
-  ): Promise<void> {
+    invitation?: OpenGymInvitationLink,
+  ): Promise<{ dayId: string; rowId: string }> {
     const recordedAt = at ?? new Date();
     const { start: startOfDay, end: endOfDay } = utcDayBounds(recordedAt);
     const sessionOpts = session ? { session } : {};
@@ -447,22 +462,33 @@ DailyAttendanceSchema.static(
       }
     }
 
+    const newRowId = new mongoose.Types.ObjectId();
     await this.findOneAndUpdate(
       { _id: day._id },
       {
         $push: {
           openGymAttendance: {
+            _id: newRowId,
             guestName,
             guestPhone,
             method,
             time: recordedAt,
             status,
             locationId: locationId ? new mongoose.Types.ObjectId(locationId) : null,
+            ...(invitation
+              ? {
+                  invitedBy: new mongoose.Types.ObjectId(invitation.invitedBy),
+                  invitedByPackageId: new mongoose.Types.ObjectId(
+                    invitation.invitedByPackageId,
+                  ),
+                }
+              : {}),
           },
         },
       },
       { ...sessionOpts, new: true },
     );
+    return { dayId: String(day._id), rowId: newRowId.toString() };
   }
 );
 

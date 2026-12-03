@@ -21,6 +21,7 @@ import { normalizePhoneNumber } from "../../utils/phone";
 import { Types } from "mongoose";
 import DailyAttendance from "../../models/dailyAttendance";
 import { ScanAdminService } from "../../services/scan-admin-service";
+import { OpenGymInvitationService } from "../../services/open-gym-invitation-service";
 import { runInTransaction } from "../../utils/transaction";
 import { ClientSession } from "mongoose";
 import logger from "../../config/logger";
@@ -369,6 +370,31 @@ export const recordOpenGymGuestDropIn = asyncHandler(async function (
     paymentDate,
   );
   new SuccessResponse("Guest open gym drop-in recorded").send(res);
+});
+
+export const useOpenGymInvitation = asyncHandler(async function (
+  req: Request,
+  res: Response
+): Promise<void> {
+  const { uid, memberPackageId, name, phoneNumber } = req.body;
+  if (!uid || !memberPackageId || !name || !phoneNumber) {
+    throw new BadRequestError(
+      "INVALID_REQUEST",
+      "uid, memberPackageId, name, and phoneNumber are required",
+    );
+  }
+  const result = await OpenGymInvitationService.useInvitation(
+    {
+      uid,
+      memberPackageId,
+      guestName: name,
+      guestPhone: phoneNumber,
+      locationId: resolveLocationIdForWrite(req),
+      staffId: (req as any).user?._id?.toString(),
+    },
+    req.app.get("io"),
+  );
+  new SuccessResponse("Invitation used and guest checked in", result).send(res);
 });
 
 export const getPtDropInPrice = asyncHandler(async function (

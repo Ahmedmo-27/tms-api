@@ -6,7 +6,10 @@ import DeductionLog from "../../models/deductionLog";
 import DailyAttendance from "../../models/dailyAttendance";
 import Payment from "../../models/payment";
 import OwedPtSession from "../../models/owedPtSession";
-import { isUnlimitedSpaceAccess } from "../../models/package";
+import {
+  isUnlimitedSpaceAccess,
+  resolveOpenGymInvitations,
+} from "../../models/package";
 import { BadRequestError, ConflictError, NotFoundError } from "../../core/ApiError";
 import { SuccessResponse } from "../../core/ApiResponse";
 import asyncHandler from "../../utils/asyncHandler";
@@ -382,6 +385,11 @@ export const getMember = asyncHandler(async function (
       if (!Array.isArray(p.attendance)) {
         p.attendance = [];
       }
+      p.invitationsTotal = resolveOpenGymInvitations(p.pkgId);
+      p.invitationsLeft = Math.max(
+        0,
+        p.invitationsTotal - (p.openGymInvitations?.length ?? 0)
+      );
     }
 
     const safeDayKey = (val: any): string => {

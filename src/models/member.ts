@@ -93,6 +93,21 @@ export interface IFreezeInfo {
   freezeHistory?: IFreezeHistory[];
 }
 
+/**
+ * One open gym invitation this package has paid for. The list is the balance:
+ * invitations left = the catalog package's `openGymInvitations` - its length.
+ */
+export interface IOpenGymInvitation {
+  guestName: string;
+  guestPhone: string;
+  usedAt: Date;
+  /** Staff account that recorded it. */
+  usedBy?: Types.ObjectId | null;
+  /** The guest's check-in: DailyAttendance document and its open gym row. */
+  dayId: Types.ObjectId;
+  rowId: Types.ObjectId;
+}
+
 export interface IMemberPackageData {
   [x: string]: any;
   pkgId: Types.ObjectId;
@@ -106,6 +121,7 @@ export interface IMemberPackageData {
   adjustmentHistory?: IAdjustmentRecord[];
   freezeInfo?: IFreezeInfo;
   locationId?: Types.ObjectId;
+  openGymInvitations?: IOpenGymInvitation[];
   /** Sales account (User with role "sales"/"sales_manager") credited with this sale. */
   soldBy?: Types.ObjectId | null;
   /** When the sales attribution was last set or cleared. */
@@ -363,6 +379,15 @@ const FreezeInfoSchema = new Schema<IFreezeInfo>({
   freezeHistory: [FreezeHistorySchema],
 });
 
+const OpenGymInvitationSchema = new Schema<IOpenGymInvitation>({
+  guestName: { type: String, required: true },
+  guestPhone: { type: String, required: true },
+  usedAt: { type: Date, required: true },
+  usedBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
+  dayId: { type: Schema.Types.ObjectId, ref: "DailyAttendance", required: true },
+  rowId: { type: Schema.Types.ObjectId, required: true },
+});
+
 // Define Package Schema
 const MemberPackageSchema: Schema = new Schema({
   pkgId: {
@@ -395,6 +420,7 @@ const MemberPackageSchema: Schema = new Schema({
   classRestrictionsRecord: [ClassRestrictionsRecordSchema],
   adjustmentHistory: [AdjustmentRecordSchema],
   freezeInfo: FreezeInfoSchema,
+  openGymInvitations: { type: [OpenGymInvitationSchema], default: undefined },
   locationId: {
     type: Schema.Types.ObjectId,
     ref: "Location",
