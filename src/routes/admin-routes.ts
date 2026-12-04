@@ -26,6 +26,7 @@ import {
   setOpenGymDropInPrice,
   recordOpenGymMemberDropIn,
   recordOpenGymGuestDropIn,
+  useOpenGymInvitation,
   getPtDropInPrice,
   listPtDropInPrices,
   setPtDropInPrice,
@@ -84,6 +85,12 @@ import {
   getMember,
   updateMember,
 } from "../controllers/admin/member-controller";
+import {
+  addMemberNote,
+  deleteMemberNote,
+  listMemberNotes,
+  updateMemberNote,
+} from "../controllers/admin/member-note-controller";
 import {
   getAttendanceHistory,
   getOwedPtSessions,
@@ -224,6 +231,31 @@ adminRoutes.patch(
   authorizeUser(["management", "branch_admin"]),
   invalidateCache([CacheTags.members, CacheTags.memberPackages]),
   updateMember
+);
+// Private staff notes about a member. Never cached, never sent to members.
+adminRoutes.get(
+  "/member/:id/notes",
+  authenticateUser,
+  authorizeUser(["management", "branch_admin"]),
+  listMemberNotes
+);
+adminRoutes.post(
+  "/member/:id/notes",
+  authenticateUser,
+  authorizeUser(["management", "branch_admin"]),
+  addMemberNote
+);
+adminRoutes.patch(
+  "/member/:id/notes/:noteId",
+  authenticateUser,
+  authorizeUser(["management", "branch_admin"]),
+  updateMemberNote
+);
+adminRoutes.delete(
+  "/member/:id/notes/:noteId",
+  authenticateUser,
+  authorizeUser(["management", "branch_admin"]),
+  deleteMemberNote
 );
 adminRoutes.get(
   "/pending-members",
@@ -444,7 +476,12 @@ adminRoutes.patch(
   "/scans/:source/:parentId/:rowId",
   authenticateUser,
   authorizeUser(["management", "branch_admin"]),
-  invalidateCache([CacheTags.attendance, CacheTags.schedule]),
+  invalidateCache([
+    CacheTags.attendance,
+    CacheTags.schedule,
+    CacheTags.members,
+    CacheTags.memberPackages,
+  ]),
   updateScanRow
 );
 
@@ -452,7 +489,12 @@ adminRoutes.delete(
   "/scans/:source/:parentId/:rowId",
   authenticateUser,
   authorizeUser(["management", "branch_admin"]),
-  invalidateCache([CacheTags.attendance, CacheTags.schedule]),
+  invalidateCache([
+    CacheTags.attendance,
+    CacheTags.schedule,
+    CacheTags.members,
+    CacheTags.memberPackages,
+  ]),
   deleteScanRow
 );
 
@@ -460,7 +502,12 @@ adminRoutes.post(
   "/scans/:source/:parentId/:rowId/move-class",
   authenticateUser,
   authorizeUser(["management", "branch_admin"]),
-  invalidateCache([CacheTags.attendance, CacheTags.schedule]),
+  invalidateCache([
+    CacheTags.attendance,
+    CacheTags.schedule,
+    CacheTags.members,
+    CacheTags.memberPackages,
+  ]),
   moveScanToClass
 );
 
@@ -510,6 +557,16 @@ adminRoutes.post(
   authorizeUser(["management", "branch_admin"]),
   invalidateCache([CacheTags.attendance]),
   recordOpenGymGuestDropIn
+);
+
+// Spends one of a member's open gym invitations and checks the guest in.
+// Undo by deleting the guest's row through DELETE /scans/open-gym/...
+adminRoutes.post(
+  "/openGym/invitation",
+  authenticateUser,
+  authorizeUser(["management", "branch_admin"]),
+  invalidateCache([CacheTags.attendance, CacheTags.members, CacheTags.memberPackages]),
+  useOpenGymInvitation
 );
 
 adminRoutes.get(
@@ -713,7 +770,8 @@ adminRoutes.patch(
   "/packages/:id",
   authenticateUser,
   authorizeUser(["management", "branch_admin"]),
-  invalidateCache([CacheTags.packages]),
+  // Member pages show catalog values too, such as the invitation allowance.
+  invalidateCache([CacheTags.packages, CacheTags.members, CacheTags.memberPackages]),
   updatePackage
 );
 

@@ -72,6 +72,13 @@ jest.mock("../../models/package", () => {
 });
 jest.mock("../../models/user");
 jest.mock("../../models/dailyAttendance");
+jest.mock("../../models/owedPtSession", () => ({
+  __esModule: true,
+  default: {
+    find: jest.fn(() => ({ session: jest.fn().mockResolvedValue([]) })),
+    updateMany: jest.fn().mockResolvedValue({ modifiedCount: 0 }),
+  },
+}));
 jest.mock("../../models/nonUserPackage", () => ({
   findOne: jest.fn().mockImplementation(() => {
     const p: any = Promise.resolve(null);
@@ -486,7 +493,8 @@ describe("Unit Tests: Record Previous Session Dates & Edge Cases", () => {
         uid,
         pkgId,
         startDate.toISOString(),
-        3
+        3,
+        null
       );
 
       // Verify Member.pushAdjustmentRecord called twice with the custom reason
@@ -559,7 +567,8 @@ describe("Unit Tests: Record Previous Session Dates & Edge Cases", () => {
         uid,
         pkgId,
         startDate.toISOString(),
-        0
+        0,
+        null
       );
 
       // Should mark package status COMPLETED
@@ -691,7 +700,8 @@ describe("Unit Tests: Record Previous Session Dates & Edge Cases", () => {
         uid,
         pkgId,
         startDate.toISOString(),
-        3
+        3,
+        null
       );
       expect(Member.pushAdjustmentRecord).toHaveBeenCalledTimes(2);
     });
@@ -757,7 +767,8 @@ describe("Unit Tests: Record Previous Session Dates & Edge Cases", () => {
         expect.any(String),
         null,
         undefined,
-        undefined
+        undefined,
+        null // no sales account credited
       );
 
       // 3 adjustment records pushed with historical attendance dates
@@ -836,7 +847,8 @@ describe("Unit Tests: Record Previous Session Dates & Edge Cases", () => {
         expect.any(String),
         null,
         undefined,
-        undefined
+        undefined,
+        null // no sales account credited
       );
 
       // Package status must be set to COMPLETED
@@ -982,7 +994,8 @@ describe("Unit Tests: Record Previous Session Dates & Edge Cases", () => {
         expect.any(String),
         null,
         undefined,
-        undefined
+        undefined,
+        null // no sales account credited
       );
 
       // DailyAttendance.recordPtAttendance must be called for each previous session
@@ -1056,7 +1069,8 @@ describe("Unit Tests: Record Previous Session Dates & Edge Cases", () => {
         expect.any(String),
         null,
         undefined,
-        undefined
+        undefined,
+        null // no sales account credited
       );
 
       // Legacy pending deduction record pushed
@@ -1509,7 +1523,8 @@ describe("Unit Tests: Record Previous Session Dates & Edge Cases", () => {
         expect.any(String),
         null,
         undefined,
-        undefined
+        undefined,
+        null // no sales account credited
       );
 
       // ScheduledClass should have scan recorded
@@ -1578,7 +1593,8 @@ describe("Unit Tests: Record Previous Session Dates & Edge Cases", () => {
         expect.any(String),
         null,
         undefined,
-        undefined
+        undefined,
+        null // no sales account credited
       );
 
       // DailyAttendance.recordOpenGymAttendance called twice
@@ -1647,7 +1663,8 @@ describe("Unit Tests: Record Previous Session Dates & Edge Cases", () => {
         expect.objectContaining({
           className: "Open Gym",
           type: "DEDUCT",
-          amount: 1,
+          source: "SPACE_WALK",
+          amount: 0,
         }),
         null
       );

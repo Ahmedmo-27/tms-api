@@ -254,6 +254,7 @@ describe("Non-Member Access: View Classes, Drop-ins Only, Packages Blocked", () 
 
       const req: any = {
         user: { _id: new Types.ObjectId(uid), role: "user" },
+        query: {},
       };
       let result: any = null;
       const res: any = {
@@ -289,6 +290,7 @@ describe("Non-Member Access: View Classes, Drop-ins Only, Packages Blocked", () 
 
       const req: any = {
         user: { _id: new Types.ObjectId(uid), role: "user" },
+        query: {},
       };
       let result: any = null;
       const res: any = {
@@ -323,6 +325,7 @@ describe("Non-Member Access: View Classes, Drop-ins Only, Packages Blocked", () 
 
       const req: any = {
         user: { _id: new Types.ObjectId(uid), role: "member" },
+        query: {},
       };
       let result: any = null;
       const res: any = {
@@ -374,6 +377,7 @@ describe("Non-Member Access: View Classes, Drop-ins Only, Packages Blocked", () 
 
       const req: any = {
         user: { _id: new Types.ObjectId(uid), role: "user" },
+        query: {},
       };
       let result: any = null;
       const res: any = {
@@ -414,6 +418,7 @@ describe("Non-Member Access: View Classes, Drop-ins Only, Packages Blocked", () 
 
       const req: any = {
         user: { _id: new Types.ObjectId(uid), role: "member" },
+        query: {},
       };
       let result: any = null;
       const res: any = {
@@ -469,6 +474,7 @@ describe("Non-Member Access: View Classes, Drop-ins Only, Packages Blocked", () 
 
       const req: any = {
         user: { _id: new Types.ObjectId(uid), role: "user" },
+        query: {},
       };
       let result: any = null;
       const res: any = {
@@ -526,6 +532,7 @@ describe("Non-Member Access: View Classes, Drop-ins Only, Packages Blocked", () 
 
       const req: any = {
         user: { _id: new Types.ObjectId(uid), role: "user" },
+        query: {},
       };
       const res: any = {};
       const next = jest.fn();
@@ -542,6 +549,7 @@ describe("Non-Member Access: View Classes, Drop-ins Only, Packages Blocked", () 
 
       const req: any = {
         user: { _id: new Types.ObjectId(uid), role: "user" },
+        query: {},
       };
       const res: any = {};
       const next = jest.fn();
@@ -556,6 +564,7 @@ describe("Non-Member Access: View Classes, Drop-ins Only, Packages Blocked", () 
 
       const req: any = {
         user: { _id: new Types.ObjectId(uid), role: "member" },
+        query: {},
       };
       const res: any = {};
       const next = jest.fn();

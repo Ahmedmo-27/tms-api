@@ -75,6 +75,14 @@ export function resolvePackageMaxBooked(pkg?: {
   return null;
 }
 
+/** Open gym guest invitations a subscription to this package comes with. */
+export function resolveOpenGymInvitations(
+  pkg?: { openGymInvitations?: number | null } | null,
+): number {
+  const value = Number(pkg?.openGymInvitations ?? 0);
+  return Number.isInteger(value) && value > 0 ? value : 0;
+}
+
 export function getPackageEndDate(
   startDate: string | Date,
   pkg: {
@@ -111,6 +119,11 @@ export interface IPackage {
   opensClasses: Types.ObjectId[];
   notes?: string;
   maxBooked?: number;
+  /**
+   * Open gym guest invitations per subscription. Read live when an invitation
+   * is used, so changing it also applies to members who already hold the package.
+   */
+  openGymInvitations?: number;
 }
 
 export interface IPackageMethods {}
@@ -205,6 +218,12 @@ const PackageSchema = new Schema<IPackage, IPackageModel, IPackageMethods>({
     type: Number,
     required: false,
     default: null,
+  },
+  openGymInvitations: {
+    type: Number,
+    required: false,
+    min: 0,
+    default: 0,
   },
 });
 

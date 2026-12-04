@@ -143,36 +143,38 @@ export const attendClass = asyncHandler(async function (
   res: Response
 ): Promise<void> {
   const authReq = req as AuthRequest;
-  const _id = authReq.user._id as string;
+  // A real string: the duplicate checks compare it with `===`.
+  const _id = String(authReq.user._id);
   const attendanceId = req.params.attendanceId;
   const io = req.app.get("io");
   const payload = parseScanPayload(attendanceId);
 
-  if (payload.type === "pt") {
-    await BookingsService.recordPtAttendance(_id, io);
+  const runScan = async (record: () => Promise<void>) => {
+    await BookingsService.runMemberScan(_id, payload, io, record);
     sendAttendanceSuccess(req, res);
+  };
+
+  if (payload.type === "pt") {
+    await runScan(() => BookingsService.recordPtAttendance(_id, io));
     return;
   }
 
   if (payload.type === "branch_pt") {
-    await BookingsService.recordPtAttendance(_id, io, payload.locationId);
-    sendAttendanceSuccess(req, res);
+    await runScan(() =>
+      BookingsService.recordPtAttendance(_id, io, payload.locationId),
+    );
     return;
   }
 
   if (payload.type === "legacy_open_gym") {
-    await BookingsService.recordLegacyOpenGymAttendance(_id, io);
-    sendAttendanceSuccess(req, res);
+    await runScan(() => BookingsService.recordLegacyOpenGymAttendance(_id, io));
     return;
   }
 
   if (payload.type === "branch_open_gym") {
-    await BookingsService.recordOpenGymAttendance(
-      _id,
-      io,
-      payload.locationId,
+    await runScan(() =>
+      BookingsService.recordOpenGymAttendance(_id, io, payload.locationId),
     );
-    sendAttendanceSuccess(req, res);
     return;
   }
 
@@ -181,12 +183,9 @@ export const attendClass = asyncHandler(async function (
       payload.scheduledClassId,
     );
     if (scheduledClass) {
-      await BookingsService.recordAttendance(
-        _id,
-        payload.scheduledClassId,
-        io,
+      await runScan(() =>
+        BookingsService.recordAttendance(_id, payload.scheduledClassId, io),
       );
-      sendAttendanceSuccess(req, res);
       return;
     }
 

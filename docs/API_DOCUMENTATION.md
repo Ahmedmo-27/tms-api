@@ -293,6 +293,7 @@ When rate-limited, the API responds with HTTP status `429`:
 | `PATCH` | `/admin/openGym/dropInPrice` | `management`, `branch_admin` | Set open gym drop-in price for a branch. |
 | `POST` | `/admin/openGym/memberDropIn` | `management`, `branch_admin` | Check-in a registered member for Open Gym. |
 | `POST` | `/admin/openGym/guestDropIn` | `management`, `branch_admin` | Check-in an unregistered guest for Open Gym. |
+| `POST` | `/admin/openGym/invitation` | `management`, `branch_admin` | Use one of a member's open gym invitations: deducts it from `memberPackageId` and checks the guest (`name`, `phoneNumber`) in. Undo by deleting the guest's row via `DELETE /admin/scans/open-gym/:parentId/:rowId`. |
 
 #### Non-User & Guest Operations
 | Method | Endpoint | Roles | Description |

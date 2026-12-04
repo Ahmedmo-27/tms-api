@@ -167,6 +167,7 @@ describe("Production Booking & Auth Complaints Regression Suite (50 & Fab Audit)
           phoneNumber: "01001234567",
           role: "user",
         },
+        query: {},
       };
       let responsePayload: any = null;
       const res: any = {

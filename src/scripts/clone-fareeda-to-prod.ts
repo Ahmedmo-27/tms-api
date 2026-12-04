@@ -28,9 +28,17 @@ import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import crypto from "crypto";
 
-const DEFAULT_MONGO_URI =
-  process.env.MONGO_URI ||
-  "mongodb://yasserziad59_db_user:UHSM9oTJOnPT1r2x@ac-ynhcti6-shard-00-00.nenjvkr.mongodb.net:27017,ac-ynhcti6-shard-00-01.nenjvkr.mongodb.net:27017,ac-ynhcti6-shard-00-02.nenjvkr.mongodb.net:27017/TMS_PROD?ssl=true&replicaSet=atlas-vmtjfi-shard-0&authSource=admin&appName=Cluster0";
+const DEFAULT_MONGO_URI: string = (() => {
+  const uri = process.env.MONGO_URI;
+  if (!uri) {
+    throw new Error(
+      "MONGO_URI is not set. This script writes to a live database, so the " +
+        "connection string must come from the environment: " +
+        "MONGO_URI=... npx ts-node ./src/scripts/clone-fareeda-to-prod.ts",
+    );
+  }
+  return uri;
+})();
 
 // Firebase / Firestore source data for Fareeda Khaled
 const SOURCE_DATA = {

@@ -10,6 +10,7 @@ import {
 import User from "../../models/user";
 import Member from "../../models/member";
 import Coach from "../../models/coach";
+import MemberNote from "../../models/memberNote";
 import asyncHandler from "../../utils/asyncHandler";
 import NonUserPackage from "../../models/nonUserPackage";
 import { escapeRegex } from "../../utils/escapeRegex";
@@ -657,6 +658,10 @@ export const deleteUser = asyncHandler(
 
     await Coach.updateMany({ userId: user._id }, { $unset: { userId: 1 } });
     await User.findByIdAndDelete(id);
+    // Notes about this person, and notes only this person could read.
+    await MemberNote.deleteMany({
+      $or: [{ memberId: user._id }, { authorId: user._id }],
+    });
 
     new SuccessResponse("User account deleted successfully", { id }).send(res);
   }

@@ -40,9 +40,21 @@ function validatePackagePayload(
     opensClasses?: unknown;
     classRestrictions?: unknown;
     maxBooked?: unknown;
+    openGymInvitations?: unknown;
   },
   isUpdate = false,
 ) {
+  if (payload.openGymInvitations !== undefined) {
+    const raw = payload.openGymInvitations;
+    const num = Number(raw);
+    if (raw === null || raw === "" || !Number.isInteger(num) || num < 0 || num > 1000) {
+      throw new BadRequestError(
+        "INVALID_OPEN_GYM_INVITATIONS",
+        "Open gym invitations must be a whole number between 0 and 1000",
+      );
+    }
+  }
+
   if (payload.maxBooked !== undefined && payload.maxBooked !== null) {
     const num = Number(payload.maxBooked);
     if (!Number.isInteger(num) || num <= 0) {
@@ -223,6 +235,7 @@ export const addPackage = asyncHandler(
       numberOfSessions,
       notes,
       maxBooked,
+      openGymInvitations,
     } = req.body;
 
     validatePackagePayload({
@@ -235,6 +248,7 @@ export const addPackage = asyncHandler(
       opensClasses,
       classRestrictions,
       maxBooked,
+      openGymInvitations,
     });
 
     const targetLocationId =
@@ -269,6 +283,9 @@ export const addPackage = asyncHandler(
       opensClasses,
       classRestrictions,
       ...(maxBooked !== undefined ? { maxBooked: maxBooked !== null ? Number(maxBooked) : null } : {}),
+      ...(openGymInvitations !== undefined
+        ? { openGymInvitations: Number(openGymInvitations) }
+        : {}),
       ...(trimmedNotes !== undefined ? { notes: trimmedNotes } : {}),
       ...(targetLocationId
         ? { locationId: new Types.ObjectId(targetLocationId) }
@@ -333,6 +350,7 @@ export const updatePackage = asyncHandler(
       "coachId",
       "notes",
       "maxBooked",
+      "openGymInvitations",
     ];
     const updates = Object.keys(req.body);
     const isValidUpdate = updates.every((update) =>
@@ -391,6 +409,9 @@ export const updatePackage = asyncHandler(
         typeof updatePayload.notes === "string"
           ? updatePayload.notes.trim()
           : "";
+    }
+    if (updatePayload.openGymInvitations !== undefined) {
+      updatePayload.openGymInvitations = Number(updatePayload.openGymInvitations);
     }
     if (updatePayload.price !== undefined) {
       updatePayload.price = Number(updatePayload.price);
@@ -575,7 +596,7 @@ export const adjustMemberPackageClasses = asyncHandler(async function (
   }
 
   await runInTransaction(async (session: ClientSession) => {
-    await Member.editPackageClasses(uid, pkgId, pkgStartDate, newClasses);
+    await Member.editPackageClasses(uid, pkgId, pkgStartDate, newClasses, session);
     await Member.pushAdjustmentRecord(
       uid,
       pkgId,
@@ -673,20 +694,14 @@ export const recordMemberPreviousSessions = asyncHandler(async function (
   }
 
   const packageDoc = await Package.findById(pkgId);
-  const isMixed = packageDoc?.category === "MIXED";
-  const sessionsToDeduct = isMixed
-    ? normalizedDates.filter(
-        (d) =>
-          !d.isOpenGym &&
-          d.classId !== "OPEN_GYM" &&
-          d.className?.toLowerCase() !== "open gym"
-      ).length
-    : normalizedDates.length;
+  const sessionsToDeduct = normalizedDates.filter(
+    (d) => !SubscriptionsService.isFreeOpenGymVisit(packageDoc, d)
+  ).length;
 
   if (sessionsToDeduct > pkg.remainingClasses) {
     throw new BadRequestError(
       "INSUFFICIENT_CLASSES",
-      `Cannot record ${normalizedDates.length} sessions. Only ${pkg.remainingClasses} classes remaining.`
+      `Cannot record ${sessionsToDeduct} sessions. Only ${pkg.remainingClasses} classes remaining.`
     );
   }
 
@@ -713,7 +728,8 @@ export const recordMemberPreviousSessions = asyncHandler(async function (
       uid,
       pkgId,
       pkg.pkgStartDate.toISOString(),
-      newClasses
+      newClasses,
+      session
     );
 
     if (newClasses === 0 && packageDoc && !isUnlimitedSpaceAccess(packageDoc.category)) {

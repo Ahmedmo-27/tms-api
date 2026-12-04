@@ -21,6 +21,7 @@ import logger from "../config/logger";
 import {
   isValidOpenGymLocationId,
   LEGACY_OPEN_GYM_PAYLOAD,
+  type ScanPayload,
 } from "../utils/scan-payload";
 import { resolveLegacyOpenGymLocationId } from "../utils/open-gym-location";
 import { SCAN_ERROR_MESSAGES } from "../utils/error-messages";
@@ -61,6 +62,19 @@ export interface CancelBookingResult {
 }
 
 export const DEFAULT_PT_DROP_IN_PRICE = 750;
+
+/**
+ * How long after a PT or open gym check-in another scan counts as the same one.
+ * The app re-reads the QR as soon as the result dialog closes, and members
+ * rescan when the first response is lost on a slow connection.
+ */
+export const REPEAT_SCAN_WINDOW_MS = 5 * 60 * 1000;
+
+function isAlreadyRecordedError(err: unknown): boolean {
+  return (
+    err instanceof ConflictError && err.code === "ATTENDANCE_ALREADY_RECORDED"
+  );
+}
 
 /** Records a failed scan; duplicate failed-scan entries are ignored. */
 async function recordFailedClassScan(scid: string, uid: string): Promise<void> {
@@ -524,6 +538,71 @@ export class BookingsService {
     await WaitlistService.processWaitlist(scid);
   }
 
+  /**
+   * Runs a member's own QR scan, treating a repeat of a check-in that already
+   * went through as a success instead of an error. Nothing is charged twice.
+   */
+  static async runMemberScan(
+    uid: string,
+    payload: ScanPayload,
+    io: Server,
+    record: () => Promise<void>,
+  ): Promise<void> {
+    if (!(await BookingsService.isRepeatScan(uid, payload))) {
+      try {
+        await record();
+        return;
+      } catch (err) {
+        // Two copies of the same scan can pass the check above together.
+        if (
+          !isAlreadyRecordedError(err) ||
+          !(await BookingsService.isRepeatScan(uid, payload))
+        ) {
+          throw err;
+        }
+      }
+    }
+    io.emit("SUCCESS-SCAN", { code: "REPEAT_SCAN", message: "Success" });
+  }
+
+  private static async isRepeatScan(
+    uid: string,
+    payload: ScanPayload,
+  ): Promise<boolean> {
+    const since = new Date(Date.now() - REPEAT_SCAN_WINDOW_MS);
+    switch (payload.type) {
+      case "scheduled_class":
+        // A class is attended once, so any later scan of it is a repeat.
+        return Boolean(
+          await Member.exists({
+            uid,
+            "attendance.scid": new Types.ObjectId(payload.scheduledClassId),
+          }),
+        );
+      case "pt":
+      case "branch_pt":
+        return DailyAttendance.hasSuccessfulRowSince(uid, "ptAttendance", since);
+      case "legacy_open_gym":
+        return DailyAttendance.hasSuccessfulRowSince(
+          uid,
+          "openGymAttendance",
+          since,
+        );
+      case "branch_open_gym":
+        return (
+          isValidOpenGymLocationId(payload.locationId) &&
+          DailyAttendance.hasSuccessfulRowSince(
+            uid,
+            "openGymAttendance",
+            since,
+            payload.locationId,
+          )
+        );
+      default:
+        return false;
+    }
+  }
+
   static async recordAttendance(uid: string, scid: string, io: Server) {
     if (!scid || !Types.ObjectId.isValid(scid))
       throw new NotFoundError(
@@ -717,6 +796,9 @@ export class BookingsService {
     } catch (err) {
       scanError = err;
     }
+
+    // The member is already checked in: not a failed visit, so no FAILED row.
+    if (isAlreadyRecordedError(scanError)) throw scanError;
 
     if (scanError) {
       let failureMethod = "No Active Package";
@@ -1009,6 +1091,8 @@ export class BookingsService {
       if (scanError) throw scanError;
       return;
     }
+
+    if (isAlreadyRecordedError(scanError)) throw scanError;
 
     if (scanError) {
       await DailyAttendance.recordOpenGymAttendance(

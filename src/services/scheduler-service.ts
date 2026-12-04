@@ -768,6 +768,7 @@ export class SchedulerService {
         path: "openGymAttendance.locationId",
         select: "branchName location",
       })
+      .populate({ path: "openGymAttendance.invitedBy", select: "name phoneNumber" })
       .lean();
     return dailyAttendance;
   }

@@ -1332,10 +1332,11 @@ export class FinanceService {
         const dropIns = memberDropIns.length + s.nonMember.length;
         const attendedDropIns =
           memberDropIns.filter((b) => b.attended).length + s.nonMember.filter((n) => n.attended).length;
+        // Only money actually recorded counts: an unpaid drop-in (WILL_PAY, not settled) is 0 until paid.
         const dropInRevenue = Math.max(
           s.dropInRevenue,
-          memberDropIns.reduce((sum, b) => sum + (b.paidAmount ?? s.classPrice), 0) +
-            s.nonMember.reduce((sum, n) => sum + (n.paidAmount ?? s.classPrice), 0),
+          memberDropIns.reduce((sum, b) => sum + (b.paidAmount ?? 0), 0) +
+            s.nonMember.reduce((sum, n) => sum + (n.paidAmount ?? 0), 0),
         );
         const keys = coachKeys(s);
         for (const key of keys) {
@@ -1502,18 +1503,27 @@ export class FinanceService {
         return row;
       };
       // Packages used on each Cairo day per member, to match first-timer packages bought & used on the same day.
+      // Keyed by member id and by phone: a package sold at the desk may be saved without the member's id.
+      const phoneKey = (phone: string | null | undefined) => String(phone ?? "").replace(/\D/g, "").slice(-10);
+      const bookingUsers = await loadUsers(
+        sessions.flatMap((s) => s.bookings.filter((b) => b.method !== DROP_IN_METHOD).map((b) => b.uid)),
+      );
       const usedPackagesOnDay = new Map<string, Set<string>>();
+      const noteUse = (k: string, method: string) => {
+        let set = usedPackagesOnDay.get(k);
+        if (!set) {
+          set = new Set();
+          usedPackagesOnDay.set(k, set);
+        }
+        set.add(method.trim().toLowerCase());
+      };
       for (const s of sessions) {
         const dayKey = cairoKey(s.start);
         for (const b of s.bookings) {
           if (b.method === DROP_IN_METHOD || !b.uid) continue;
-          const k = `${dayKey}|${b.uid}`;
-          let set = usedPackagesOnDay.get(k);
-          if (!set) {
-            set = new Set();
-            usedPackagesOnDay.set(k, set);
-          }
-          set.add(b.method.trim().toLowerCase());
+          noteUse(`${dayKey}|${b.uid}`, b.method);
+          const phone = phoneKey(bookingUsers.get(b.uid)?.phone);
+          if (phone) noteUse(`${dayKey}|phone:${phone}`, b.method);
         }
       }
       for (const s of sessionRows) {
@@ -1532,9 +1542,10 @@ export class FinanceService {
       }
       for (const p of counted) {
         const d = dayFor(p.date);
+        const buyerKey = p.uid ? p.uid : phoneKey(p.phone) ? `phone:${phoneKey(p.phone)}` : "";
         const usedOnClassToday =
-          Boolean(p.uid) &&
-          Boolean(usedPackagesOnDay.get(`${d.date}|${p.uid}`)?.has(p.packageName.trim().toLowerCase()));
+          Boolean(buyerKey) &&
+          Boolean(usedPackagesOnDay.get(`${d.date}|${buyerKey}`)?.has(p.packageName.trim().toLowerCase()));
         if (usedOnClassToday) {
           if (p.type === "RENEWAL") {
             d.allRenewals += 1;
@@ -1696,6 +1707,7 @@ export class FinanceService {
                 const pkg = isDropIn ? null : resolvePackageByName(lookups, b.method, s.locationId);
                 const user = users.get(b.uid);
                 return {
+                  uid: b.uid,
                   name: user?.name ?? "Unknown member",
                   phone: user?.phone ?? "",
                   kind: isDropIn ? ("DROP_IN" as const) : ("PACKAGE" as const),
@@ -1706,6 +1718,7 @@ export class FinanceService {
                 };
               }),
               ...s.nonMember.map((n) => ({
+                uid: "",
                 name: n.name || "Non-member",
                 phone: n.phone ?? "",
                 kind: "NON_MEMBER" as const,
@@ -1724,6 +1737,8 @@ export class FinanceService {
                 ? s.coachIds.map((id) => lookups.coaches.get(id) ?? "Unknown coach")
                 : ["No coach assigned"],
               capacity: s.capacity,
+              // List price only; an unpaid drop-in counts as 0 in dropInRevenue until it is settled.
+              classPrice: s.classPrice,
               booked: row?.booked ?? attendees.length,
               attended: row?.attended ?? attendees.filter((a) => a.attended).length,
               dropInRevenue: row?.dropInRevenue ?? round2(s.dropInRevenue),

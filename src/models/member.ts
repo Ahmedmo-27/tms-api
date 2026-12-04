@@ -21,6 +21,7 @@ import Package, {
 } from "./package";
 import ScheduledClass from "./scheduledClass";
 import { memberPackageGrantsAccessAtLocation } from "../utils/open-gym-location";
+import { SCAN_ERROR_MESSAGES } from "../utils/error-messages";
 import {
   bookingPackageErrorMessage,
   resolveBookingPackageFailure,
@@ -93,6 +94,21 @@ export interface IFreezeInfo {
   freezeHistory?: IFreezeHistory[];
 }
 
+/**
+ * One open gym invitation this package has paid for. The list is the balance:
+ * invitations left = the catalog package's `openGymInvitations` - its length.
+ */
+export interface IOpenGymInvitation {
+  guestName: string;
+  guestPhone: string;
+  usedAt: Date;
+  /** Staff account that recorded it. */
+  usedBy?: Types.ObjectId | null;
+  /** The guest's check-in: DailyAttendance document and its open gym row. */
+  dayId: Types.ObjectId;
+  rowId: Types.ObjectId;
+}
+
 export interface IMemberPackageData {
   [x: string]: any;
   pkgId: Types.ObjectId;
@@ -106,6 +122,7 @@ export interface IMemberPackageData {
   adjustmentHistory?: IAdjustmentRecord[];
   freezeInfo?: IFreezeInfo;
   locationId?: Types.ObjectId;
+  openGymInvitations?: IOpenGymInvitation[];
   /** Sales account (User with role "sales"/"sales_manager") credited with this sale. */
   soldBy?: Types.ObjectId | null;
   /** When the sales attribution was last set or cleared. */
@@ -258,7 +275,8 @@ interface IMemberstatics {
     uid: string,
     pkgId: string,
     pkgStartDate: string,
-    newClasses: number
+    newClasses: number,
+    session?: ClientSession | null
   ): Promise<void>;
   editExpiryDate(
     uid: string,
@@ -363,6 +381,15 @@ const FreezeInfoSchema = new Schema<IFreezeInfo>({
   freezeHistory: [FreezeHistorySchema],
 });
 
+const OpenGymInvitationSchema = new Schema<IOpenGymInvitation>({
+  guestName: { type: String, required: true },
+  guestPhone: { type: String, required: true },
+  usedAt: { type: Date, required: true },
+  usedBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
+  dayId: { type: Schema.Types.ObjectId, ref: "DailyAttendance", required: true },
+  rowId: { type: Schema.Types.ObjectId, required: true },
+});
+
 // Define Package Schema
 const MemberPackageSchema: Schema = new Schema({
   pkgId: {
@@ -395,6 +422,7 @@ const MemberPackageSchema: Schema = new Schema({
   classRestrictionsRecord: [ClassRestrictionsRecordSchema],
   adjustmentHistory: [AdjustmentRecordSchema],
   freezeInfo: FreezeInfoSchema,
+  openGymInvitations: { type: [OpenGymInvitationSchema], default: undefined },
   locationId: {
     type: Schema.Types.ObjectId,
     ref: "Location",
@@ -1460,7 +1488,28 @@ MemberSchema.static(
       (p) => pkgIds.includes(p.pkgId.toString()) && p.status === "ACTIVE"
     );
 
+    const alreadyRecorded = () => {
+      io.emit("FAILED-SCAN", {
+        code: "ATTENDANCE_ALREADY_RECORDED",
+        message: SCAN_ERROR_MESSAGES.PT_ATTENDANCE_ALREADY_RECORDED,
+        member: (member.uid as any).name,
+      });
+      return new ConflictError(
+        "ATTENDANCE_ALREADY_RECORDED",
+        SCAN_ERROR_MESSAGES.PT_ATTENDANCE_ALREADY_RECORDED
+      );
+    };
+
     if (memberPkgs.length <= 0) {
+      // Today's check-in may have used the last session and closed the package.
+      if (
+        member.ptAttendance?.some(
+          (a) => a.date === today && pkgIds.includes(a.pkgId.toString())
+        )
+      ) {
+        throw alreadyRecorded();
+      }
+
       const candidatePkgs = member.packages
         .filter(
           (p) => pkgIds.includes(p.pkgId.toString()) && p.status !== "DELETED"
@@ -1550,6 +1599,7 @@ MemberSchema.static(
                 "pkg.pkgStartDate": new Date(pkg.pkgStartDate),
               },
             ],
+            session,
           }
         );
         continue;
@@ -1588,10 +1638,7 @@ MemberSchema.static(
       }).session(session);
 
       if (alreadyAttended) {
-        logger.info(
-          `Duplicate attendance ignored for ${uid}, pkg ${pkg.pkgId}`
-        );
-        return null;
+        throw alreadyRecorded();
       }
 
       // 🧩 Step 2 — Record attendance atomically
@@ -1727,8 +1774,31 @@ MemberSchema.static(
     if (!member)
       throw new NotFoundError("MEMBER_NOT_FOUND", "Member not found");
 
-    let memberPkgs = member.packages.filter(
-      (p) => pkgIds.includes(p.pkgId.toString()) && p.status === "ACTIVE"
+    // Stored status can lag: legacy rows use mixed case ("Active"), and an in-date
+    // package may be flagged COMPLETED once its classes run out even though its
+    // open gym access lasts until the end date.
+    const spacePkgs = member.packages.filter((p) =>
+      pkgIds.includes(p.pkgId.toString())
+    );
+    const completedPkgs = spacePkgs.filter(
+      (p) =>
+        p.status?.toUpperCase() === "COMPLETED" && !isPackageExpired(p.pkgEndDate)
+    );
+    const unlimitedPkgIds = new Set(
+      completedPkgs.length > 0
+        ? (
+            await Package.find({
+              _id: { $in: completedPkgs.map((p) => p.pkgId) },
+            }).session(session)
+          )
+            .filter((p) => isUnlimitedSpaceAccess(p.category))
+            .map((p) => p._id.toString())
+        : []
+    );
+    let memberPkgs = spacePkgs.filter(
+      (p) =>
+        p.status?.toUpperCase() === "ACTIVE" ||
+        (completedPkgs.includes(p) && unlimitedPkgIds.has(p.pkgId.toString()))
     );
 
     if (memberPkgs.length <= 0) {
@@ -1951,7 +2021,7 @@ MemberSchema.static(
               {
                 "pkg.pkgId": new Types.ObjectId(pkg.pkgId),
                 "pkg.pkgStartDate": new Date(pkg.pkgStartDate),
-                "pkg.status": "ACTIVE",
+                "pkg.status": pkg.status,
                 "pkg.remainingClasses": { $gt: 0 },
                 "pkg.pkgEndDate": { $gte: activeEndDateBound() },
               },
@@ -2240,10 +2310,11 @@ MemberSchema.static(
     uid: string,
     pkgId: string,
     pkgStartDate: string,
-    newClasses: number
+    newClasses: number,
+    session?: ClientSession | null
   ): Promise<void> {
     logger.info("Data", { pkgId, pkgStartDate });
-    const member = await this.findOne({ uid });
+    const member = await this.findOne({ uid }).session(session ?? null);
     if (!member) throw new NotFoundError("ERROR");
     const { isSameCairoDay } = await import("../utils/timezone");
     const p = member.packages.find((pkg) => {
@@ -2252,7 +2323,11 @@ MemberSchema.static(
         isSameCairoDay(pkg.pkgStartDate, pkgStartDate)
       );
     });
-    logger.info("Package Matched", p);
+    logger.info("Package Matched", {
+      status: p?.status,
+      remainingClasses: p?.remainingClasses,
+      pkgEndDate: p?.pkgEndDate,
+    });
     if (!p) throw new NotFoundError("PACKAGE_NOT_FOUND", "Package not found");
     const storedStart = p.pkgStartDate;
     if (newClasses < 0)
@@ -2265,7 +2340,7 @@ MemberSchema.static(
     const isFrozen = p.status === "FROZEN" || Boolean(p.freezeInfo?.isFrozen);
     let targetStatus: "ACTIVE" | "EXPIRED" | "COMPLETED" | "FROZEN" | "DELETED" = p.status;
 
-    const catalogDoc = await Package.findById(pkgId);
+    const catalogDoc = await Package.findById(pkgId).session(session ?? null);
     const isSpace = catalogDoc ? isUnlimitedSpaceAccess(catalogDoc.category) : false;
 
     if (p.status !== "DELETED") {
@@ -2303,6 +2378,7 @@ MemberSchema.static(
             "pkg.pkgStartDate": storedStart,
           },
         ],
+        ...(session ? { session } : {}),
       }
     );
   }
@@ -2328,7 +2404,11 @@ MemberSchema.static(
         isSameCairoDay(pkg.pkgStartDate, pkgStartDate)
       );
     });
-    logger.info("Package Matched", p);
+    logger.info("Package Matched", {
+      status: p?.status,
+      remainingClasses: p?.remainingClasses,
+      pkgEndDate: p?.pkgEndDate,
+    });
     if (!p) throw new NotFoundError("PACKAGE_NOT_FOUND", "Package not found");
     const storedStart = p.pkgStartDate;
     const normalizedEnd = toStoredPackageDate(newDate);
