@@ -659,22 +659,23 @@ export class SubscriptionsService {
   }
 
   /**
-   * Dispatches an email notification to the coach informing them that their client
-   * has renewed their Personal Training package.
+   * Dispatches an email notification to the coach informing them that a client
+   * has been assigned or has renewed their Personal Training package.
    * Best-effort: caught and logged without affecting the calling process.
    */
   static async notifyCoachOfPtRenewal(params: {
     coachId: Types.ObjectId | string;
-    memberId: Types.ObjectId | string;
+    memberId?: Types.ObjectId | string;
     memberName?: string;
     memberPhone?: string;
     packageName: string;
     sessionCount: number;
     startDate: string | Date;
+    isRenewal?: boolean;
   }): Promise<void> {
     try {
       let { memberName, memberPhone } = params;
-      if (!memberName || !memberPhone) {
+      if ((!memberName || !memberPhone) && params.memberId) {
         const memberUser = await User.findById(params.memberId)
           .select("name phoneNumber")
           .lean();
@@ -687,11 +688,11 @@ export class SubscriptionsService {
       const coachInfo = await CoachService.getCoachContactInfo(params.coachId);
       if (!coachInfo || !coachInfo.email) {
         logger.warn(
-          "Coach renewal notification skipped — coach email not found or unconfigured",
+          "Coach PT notification skipped — coach email not found or unconfigured",
           {
             coachId: String(params.coachId),
             coachName: coachInfo?.coachName,
-            memberId: String(params.memberId),
+            memberId: params.memberId ? String(params.memberId) : undefined,
           }
         );
         return;
@@ -705,6 +706,7 @@ export class SubscriptionsService {
         packageName: params.packageName,
         sessionCount: params.sessionCount,
         startDate: params.startDate,
+        isRenewal: params.isRenewal,
       });
     } catch (err) {
       logger.error("Unexpected error in notifyCoachOfPtRenewal", {
@@ -1033,7 +1035,7 @@ export class SubscriptionsService {
       });
     }
 
-    if (isRenewal && pkg.coachId) {
+    if (pkg.coachId) {
       SubscriptionsService.notifyCoachOfPtRenewal({
         coachId: pkg.coachId,
         memberId: uid,
@@ -1042,8 +1044,9 @@ export class SubscriptionsService {
         packageName: pkg.name,
         sessionCount: pkg.numberOfSessions,
         startDate,
+        isRenewal,
       }).catch((err) => {
-        logger.error("Failed to notify coach of PT renewal", {
+        logger.error("Failed to notify coach of PT assignment/renewal", {
           error: err.message,
           uid,
           pkgId,
@@ -1193,7 +1196,7 @@ export class SubscriptionsService {
             }
           }
         });
-        if (isRenewal && pkg.coachId) {
+        if (pkg.coachId) {
           SubscriptionsService.notifyCoachOfPtRenewal({
             coachId: pkg.coachId,
             memberId: uid,
@@ -1202,8 +1205,9 @@ export class SubscriptionsService {
             packageName: pkg.name,
             sessionCount: pkg.numberOfSessions,
             startDate,
+            isRenewal,
           }).catch((err) => {
-            logger.error("Failed to notify coach of PT renewal (app idempotent)", {
+            logger.error("Failed to notify coach of PT assignment/renewal (app idempotent)", {
               error: err.message,
               uid,
               pkgId,
@@ -1277,7 +1281,7 @@ export class SubscriptionsService {
                   }
                 }
               });
-              if (isRenewal && pkg.coachId) {
+              if (pkg.coachId) {
                 SubscriptionsService.notifyCoachOfPtRenewal({
                   coachId: pkg.coachId,
                   memberId: uid,
@@ -1286,8 +1290,9 @@ export class SubscriptionsService {
                   packageName: pkg.name,
                   sessionCount: pkg.numberOfSessions,
                   startDate,
+                  isRenewal,
                 }).catch((err) => {
-                  logger.error("Failed to notify coach of PT renewal (app conflict)", {
+                  logger.error("Failed to notify coach of PT assignment/renewal (app conflict)", {
                     error: err.message,
                     uid,
                     pkgId,
@@ -1442,7 +1447,7 @@ export class SubscriptionsService {
       });
     }
 
-    if (isRenewal && pkg.coachId) {
+    if (pkg.coachId) {
       SubscriptionsService.notifyCoachOfPtRenewal({
         coachId: pkg.coachId,
         memberId: uid,
@@ -1451,8 +1456,9 @@ export class SubscriptionsService {
         packageName: pkg.name,
         sessionCount: pkg.numberOfSessions,
         startDate,
+        isRenewal,
       }).catch((err) => {
-        logger.error("Failed to notify coach of PT renewal (app)", {
+        logger.error("Failed to notify coach of PT assignment/renewal (app)", {
           error: err.message,
           uid,
           pkgId,
@@ -1813,6 +1819,25 @@ export class SubscriptionsService {
         pkg,
         user: matchedUser,
         fallbackClient: { name, phone: phoneNumber },
+      });
+    }
+
+    if ((pkg as any).coachId) {
+      SubscriptionsService.notifyCoachOfPtRenewal({
+        coachId: (pkg as any).coachId,
+        memberId: matchedUser?._id?.toString(),
+        memberName: matchedUser?.name || name,
+        memberPhone: matchedUser?.phoneNumber || phoneNumber,
+        packageName: (pkg as any).name,
+        sessionCount: (pkg as any).numberOfSessions,
+        startDate: pkgStartDate,
+        isRenewal: false,
+      }).catch((err) => {
+        logger.error("Failed to notify coach of PT assignment (non-user)", {
+          error: err.message,
+          phoneNumber,
+          pkgId,
+        });
       });
     }
   }

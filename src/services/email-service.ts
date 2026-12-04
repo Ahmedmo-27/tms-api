@@ -57,7 +57,7 @@ const escapeHtml = (s: string): string =>
   );
 
 export const TICKET_EMAIL_SENDER_NAME = "The Mind Space";
-export const TICKET_EMAIL_SENDER_ADDRESS = "admin@the-mind-spcae.com";
+export const TICKET_EMAIL_SENDER_ADDRESS = "admin@the-mind-space.com";
 
 export function getTicketEmailSender(): string {
   const senderName = process.env.TICKET_SENDER_NAME || TICKET_EMAIL_SENDER_NAME;
@@ -358,6 +358,7 @@ export interface PtPackageRenewalNotificationData {
   packageName: string;
   sessionCount: number;
   startDate: string | Date;
+  isRenewal?: boolean;
 }
 
 function renderPtPackageRenewalEmailHtml(
@@ -365,17 +366,24 @@ function renderPtPackageRenewalEmailHtml(
   formattedDate: string
 ): string {
   const displayPhone = data.memberPhone?.trim() || "N/A";
+  const isRenewal = data.isRenewal !== false;
+  const headerSubtitle = isRenewal
+    ? "Personal Training Package Renewal"
+    : "New Personal Training Client";
+  const introHtml = isRenewal
+    ? `Great news! Your client <strong>${escapeHtml(data.memberName)}</strong> has renewed their Personal Training package:`
+    : `Great news! A new client <strong>${escapeHtml(data.memberName)}</strong> has been assigned to you with a Personal Training package:`;
 
   return `
     <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 600px; margin: 0 auto; background-color: #ffffff; border: 1px solid #e5e7eb; border-radius: 8px; overflow: hidden; color: #1f2937;">
       <div style="background-color: #32500A; padding: 24px; text-align: center;">
         <h1 style="color: #ffffff; margin: 0; font-size: 20px; font-weight: 600; letter-spacing: 0.5px;">The Mind Space</h1>
-        <p style="color: #d1fae5; margin: 6px 0 0 0; font-size: 14px;">Personal Training Package Renewal</p>
+        <p style="color: #d1fae5; margin: 6px 0 0 0; font-size: 14px;">${headerSubtitle}</p>
       </div>
       <div style="padding: 24px;">
         <p style="font-size: 16px; margin: 0 0 16px 0;">Hi <strong>${escapeHtml(data.coachName)}</strong>,</p>
         <p style="font-size: 15px; line-height: 1.5; margin: 0 0 20px 0; color: #374151;">
-          Great news! Your client <strong>${escapeHtml(data.memberName)}</strong> has renewed their Personal Training package:
+          ${introHtml}
         </p>
 
         <div style="background-color: #f9fafb; border: 1px solid #e5e7eb; border-radius: 6px; padding: 16px; margin-bottom: 20px;">
@@ -447,7 +455,10 @@ export const sendPtPackageRenewalCoachEmail = async (
   }
 
   const fromSender = getTicketEmailSender();
-  const subject = `[TMS] PT Package Renewal: ${data.memberName} has renewed ${data.packageName}`;
+  const isRenewal = data.isRenewal !== false;
+  const subject = isRenewal
+    ? `[TMS] PT Package Renewal: ${data.memberName} has renewed ${data.packageName}`
+    : `[TMS] New PT Client Assigned: ${data.memberName} (${data.packageName})`;
   const html = renderPtPackageRenewalEmailHtml(data, formattedDate);
 
   const resendApiKey = process.env.RESEND_API_KEY;

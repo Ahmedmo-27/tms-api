@@ -394,10 +394,11 @@ export class CoachService {
     packages: IMemberPackageData[],
     assignedIdSet: Set<string>,
     pkgMeta: Map<string, { category: string; coachId: string | null; numberOfSessions?: number; matchesCoachByName?: boolean }>,
-  ): Pick<ClientResponseDto, "remainingClasses" | "totalClasses" | "daysUntilExpiry" | "nearestExpiryDate"> {
+  ): Pick<ClientResponseDto, "remainingClasses" | "totalClasses" | "daysUntilExpiry" | "nearestStartDate" | "nearestExpiryDate"> {
     const now = new Date();
     let lowestRemaining: number | null = null;
     let lowestTotal: number | null = null;
+    let nearestStart: Date | null = null;
     let nearestEnd: Date | null = null;
 
     for (const pkg of packages) {
@@ -419,6 +420,12 @@ export class CoachService {
       }
       if (nearestEnd === null || pkg.pkgEndDate.getTime() < nearestEnd.getTime()) {
         nearestEnd = pkg.pkgEndDate;
+        nearestStart = pkg.pkgStartDate;
+      } else if (
+        pkg.pkgEndDate.getTime() === nearestEnd.getTime() &&
+        (nearestStart === null || pkg.pkgStartDate.getTime() < nearestStart.getTime())
+      ) {
+        nearestStart = pkg.pkgStartDate;
       }
     }
 
@@ -426,6 +433,7 @@ export class CoachService {
       remainingClasses: lowestRemaining,
       totalClasses: lowestTotal,
       daysUntilExpiry: nearestEnd ? cairoDaysUntil(nearestEnd, now) : null,
+      nearestStartDate: nearestStart ? nearestStart.toISOString() : null,
       nearestExpiryDate: nearestEnd ? nearestEnd.toISOString() : null,
     };
   }
