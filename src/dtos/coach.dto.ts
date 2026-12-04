@@ -39,6 +39,7 @@ export interface ClientResponseDto {
   remainingClasses: number | null;
   totalClasses?: number | null;
   daysUntilExpiry: number | null;
+  nearestStartDate: string | null;
   nearestExpiryDate: string | null;
 }
 
