@@ -9,6 +9,10 @@ import logger from "../../config/logger";
 import { SubscriptionsService } from "../../services/subscriptions-service";
 import { PackageStatusService } from "../../services/package-status-service";
 import { invalidateMemberPackageCache } from "../../cache/response-cache";
+import {
+  filterPackagesByPtCoachHistory,
+  resolveMemberPurchasedPtCoachIds,
+} from "../../utils/pt-package-visibility";
 
 // GET all packages to subscribe
 export const getPackage = asyncHandler(async function (
@@ -42,7 +46,27 @@ export const getPackage = asyncHandler(async function (
   if (!packages) {
     packages = [];
   }
-  if (packages.length === 0 && !isNonMember) {
+  const catalogWasEmpty = packages.length === 0;
+
+  // Members only see PT packages for coaches they have already purchased from
+  // (including current subscriptions). Never-purchased members see no PT packages.
+  if (!isNonMember && authReq.user?._id) {
+    const member = await Member.findOne({ uid: authReq.user._id })
+      .select("packages.pkgId packages.status")
+      .lean();
+    const allowedCoachIds = await resolveMemberPurchasedPtCoachIds(
+      member?.packages,
+    );
+    packages = filterPackagesByPtCoachHistory(packages, allowedCoachIds);
+  }
+
+  if (packages.length === 0) {
+    // Keep the historical 404 when the catalog itself is empty for members.
+    // An empty list after PT history filtering is a valid "nothing to show" result.
+    if (isNonMember || !catalogWasEmpty) {
+      new SuccessResponse("Packages Found!", []).send(res);
+      return;
+    }
     throw new NotFoundError("PACKAGES_NOT_FOUND", "Packages not found");
   }
   new SuccessResponse("Packages Found!", packages).send(res);
