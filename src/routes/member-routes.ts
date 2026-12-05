@@ -54,10 +54,11 @@ const profileCache = cacheResponse({
   scope: "user",
   tags: (req) => [memberTag(actorOf(req)?.id)],
 });
+// Per-user: PT catalog visibility depends on each member's purchase history.
 const packageCatalogCache = cacheResponse({
   ttlMs: 60_000,
-  scope: "role",
-  tags: [CacheTags.packages],
+  scope: "user",
+  tags: (req) => [CacheTags.packages, memberTag(actorOf(req)?.id)],
 });
 const scheduleCache = cacheResponse({
   ttlMs: 20_000,
