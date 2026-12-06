@@ -248,7 +248,9 @@ describe("Non-Member Access: View Classes, Drop-ins Only, Packages Blocked", () 
     it("returns isMember: false and role: 'user' when non-member has no Member record", async () => {
       (Member.findOne as jest.Mock).mockReturnValue({
         populate: jest.fn().mockReturnValue({
-          populate: jest.fn().mockResolvedValue(null),
+          populate: jest.fn().mockReturnValue({
+            populate: jest.fn().mockResolvedValue(null),
+          }),
         }),
       });
 
@@ -283,7 +285,9 @@ describe("Non-Member Access: View Classes, Drop-ins Only, Packages Blocked", () 
 
       (Member.findOne as jest.Mock).mockReturnValue({
         populate: jest.fn().mockReturnValue({
-          populate: jest.fn().mockResolvedValue(mockMemberDoc),
+          populate: jest.fn().mockReturnValue({
+            populate: jest.fn().mockResolvedValue(mockMemberDoc),
+          }),
         }),
       });
       (Member.populate as jest.Mock).mockResolvedValue(mockMemberDoc);
@@ -318,7 +322,9 @@ describe("Non-Member Access: View Classes, Drop-ins Only, Packages Blocked", () 
 
       (Member.findOne as jest.Mock).mockReturnValue({
         populate: jest.fn().mockReturnValue({
-          populate: jest.fn().mockResolvedValue(mockMemberDoc),
+          populate: jest.fn().mockReturnValue({
+            populate: jest.fn().mockResolvedValue(mockMemberDoc),
+          }),
         }),
       });
       (Member.populate as jest.Mock).mockResolvedValue(mockMemberDoc);
@@ -369,7 +375,9 @@ describe("Non-Member Access: View Classes, Drop-ins Only, Packages Blocked", () 
 
       (Member.findOne as jest.Mock).mockReturnValue({
         populate: jest.fn().mockReturnValue({
-          populate: jest.fn().mockResolvedValue(mockMemberDoc),
+          populate: jest.fn().mockReturnValue({
+            populate: jest.fn().mockResolvedValue(mockMemberDoc),
+          }),
         }),
       });
       (Member.populate as jest.Mock).mockResolvedValue(mockMemberDoc);
@@ -402,7 +410,9 @@ describe("Non-Member Access: View Classes, Drop-ins Only, Packages Blocked", () 
     it("lazily creates Member doc and returns isMember: true when member has no doc", async () => {
       (Member.findOne as jest.Mock).mockReturnValue({
         populate: jest.fn().mockReturnValue({
-          populate: jest.fn().mockResolvedValue(null),
+          populate: jest.fn().mockReturnValue({
+            populate: jest.fn().mockResolvedValue(null),
+          }),
         }),
       });
 
@@ -466,7 +476,9 @@ describe("Non-Member Access: View Classes, Drop-ins Only, Packages Blocked", () 
 
       (Member.findOne as jest.Mock).mockReturnValue({
         populate: jest.fn().mockReturnValue({
-          populate: jest.fn().mockResolvedValue(mockMemberDoc),
+          populate: jest.fn().mockReturnValue({
+            populate: jest.fn().mockResolvedValue(mockMemberDoc),
+          }),
         }),
       });
       (Member.populate as jest.Mock).mockResolvedValue(mockMemberDoc);

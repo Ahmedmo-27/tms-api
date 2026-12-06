@@ -10,6 +10,19 @@ import { PackageStatusService } from "../../services/package-status-service";
 import User from "../../models/user";
 import { isCoacheraOnlinePackage } from "../../services/coachera-service";
 
+const PROFILE_BOOKINGS_POPULATE = {
+  path: "bookings.scid",
+  model: "ScheduledClass",
+  populate: [
+    { path: "coachId", model: "Coach" },
+    {
+      path: "cid",
+      model: "Class",
+      populate: { path: "locations", model: "Location" },
+    },
+  ],
+};
+
 export const getMemberProfile: RequestHandler = asyncHandler(async function (
   req: Request,
   res: Response
@@ -17,9 +30,15 @@ export const getMemberProfile: RequestHandler = asyncHandler(async function (
   const authReq = req as AuthRequest;
   const _id = authReq.user._id;
 
+  // Every reference the response needs is populated in this one query, so
+  // mongoose fetches uid, packages and bookings in parallel. Bookings used to
+  // be populated in a second pass after the status sync, which added two
+  // sequential database round trips to every profile call (the mobile app
+  // waits on this endpoint before it opens the Check In scanner).
   let member = await Member.findOne({ uid: _id })
     .populate({ path: "uid", select: "-password -tokens -resetCode -fcmTokens" })
-    .populate({ path: "packages.pkgId" });
+    .populate({ path: "packages.pkgId" })
+    .populate(PROFILE_BOOKINGS_POPULATE);
 
   const hasActivePackages =
     member &&
@@ -79,21 +98,10 @@ export const getMemberProfile: RequestHandler = asyncHandler(async function (
 
   const isDirty = PackageStatusService.syncMemberPackageStatuses(member);
   if (isDirty) {
+    // Bookings are already populated here. That is safe: save() writes only
+    // the modified package paths, never the populated bookings.
     await member.save();
   }
-
-  member = await Member.populate(member, {
-    path: "bookings.scid",
-    model: "ScheduledClass",
-    populate: [
-      { path: "coachId", model: "Coach" },
-      {
-        path: "cid",
-        model: "Class",
-        populate: { path: "locations", model: "Location" },
-      },
-    ],
-  });
 
   member.bookings = member.bookings.filter(
     (b) => b.scid && typeof b.scid === "object" && b.scid._id
