@@ -18,6 +18,11 @@ import { normalizePhoneNumber } from "../../utils/phone";
 import { assertPasswordStrength } from "../auth/auth-controller";
 import { SubscriptionsService } from "../../services/subscriptions-service";
 import { ShadowCoachService } from "../../services/shadow-coach-service";
+import {
+  DEFAULT_SHADOW_CATEGORY,
+  isValidShadowCategory,
+  ShadowCategory,
+} from "../../utils/shadowCoachCategories";
 import { runInTransaction } from "../../utils/transaction";
 import { AuthRequest } from "../../middlewares/auth.middleware";
 import { isBranchScopedRole, normalizeRole } from "../../utils/location-scope";
@@ -196,6 +201,7 @@ export const createUser = asyncHandler(
       coachId,
       nationalId,
       canViewPtReports,
+      shadowCategory,
     } = req.body;
 
     if (!name || !email || !phoneNumber || !password || !role) {
@@ -326,6 +332,14 @@ export const createUser = asyncHandler(
 
       if (role === "coach" || role === "managing_coach" || role === "shadow_coach") {
         const isShadow = role === "shadow_coach";
+        if (isShadow && shadowCategory !== undefined && !isValidShadowCategory(shadowCategory)) {
+          throw new BadRequestError("INVALID_SHADOW_CATEGORY", "Invalid shadow coach category");
+        }
+        const resolvedShadowCategory: ShadowCategory | undefined = isShadow
+          ? isValidShadowCategory(shadowCategory)
+            ? shadowCategory
+            : DEFAULT_SHADOW_CATEGORY
+          : undefined;
         const coachPtPrivilege = role === "managing_coach" ? Boolean(canViewPtReports) : false;
         let linkedCoachDoc: any = null;
 
@@ -337,7 +351,11 @@ export const createUser = asyncHandler(
               phoneNumber: cleanPhone,
               canViewPtReports: coachPtPrivilege,
               isShadowCoach: isShadow,
-              ...(isShadow && { currentPhase: 1, trainingStartDate: new Date() }),
+              ...(isShadow && {
+                shadowCategory: resolvedShadowCategory,
+                currentPhase: 1,
+                trainingStartDate: new Date(),
+              }),
             },
             session ? { session, new: true } : { new: true }
           );
@@ -352,6 +370,7 @@ export const createUser = asyncHandler(
             existingCoach.canViewPtReports = coachPtPrivilege;
             existingCoach.isShadowCoach = isShadow;
             if (isShadow) {
+              existingCoach.shadowCategory = resolvedShadowCategory;
               existingCoach.currentPhase = 1;
               existingCoach.trainingStartDate = new Date();
             }
@@ -364,7 +383,11 @@ export const createUser = asyncHandler(
               userId: user._id,
               canViewPtReports: coachPtPrivilege,
               isShadowCoach: isShadow,
-              ...(isShadow && { currentPhase: 1, trainingStartDate: new Date() }),
+              ...(isShadow && {
+                shadowCategory: resolvedShadowCategory,
+                currentPhase: 1,
+                trainingStartDate: new Date(),
+              }),
             });
             await newCoach.save(session ? { session } : {});
             linkedCoachDoc = newCoach;
@@ -377,7 +400,8 @@ export const createUser = asyncHandler(
           await ShadowCoachService.initializeProgress(
             linkedCoachDoc._id as any,
             user._id as any,
-            session
+            session,
+            resolvedShadowCategory
           );
         }
       }
@@ -433,6 +457,7 @@ export const updateUser = asyncHandler(
       coachId,
       nationalId,
       canViewPtReports,
+      shadowCategory,
     } = req.body;
 
     if (phoneNumber !== undefined) {
@@ -550,6 +575,14 @@ export const updateUser = asyncHandler(
 
       if (role === "coach" || role === "managing_coach" || role === "shadow_coach") {
         const isShadow = role === "shadow_coach";
+        if (isShadow && shadowCategory !== undefined && !isValidShadowCategory(shadowCategory)) {
+          throw new BadRequestError("INVALID_SHADOW_CATEGORY", "Invalid shadow coach category");
+        }
+        const resolvedShadowCategory: ShadowCategory | undefined = isShadow
+          ? isValidShadowCategory(shadowCategory)
+            ? shadowCategory
+            : undefined
+          : undefined;
         let linkedCoachDoc: any = null;
         if (coachId && Types.ObjectId.isValid(coachId)) {
           linkedCoachDoc = await Coach.findByIdAndUpdate(
@@ -558,7 +591,12 @@ export const updateUser = asyncHandler(
               userId: user._id,
               phoneNumber: user.phoneNumber,
               isShadowCoach: isShadow,
-              ...(isShadow && previousRole !== "shadow_coach" && { currentPhase: 1, trainingStartDate: new Date() }),
+              ...(isShadow && previousRole !== "shadow_coach" && {
+                currentPhase: 1,
+                trainingStartDate: new Date(),
+                shadowCategory: resolvedShadowCategory ?? DEFAULT_SHADOW_CATEGORY,
+              }),
+              ...(isShadow && resolvedShadowCategory && { shadowCategory: resolvedShadowCategory }),
             },
             { new: true }
           );
@@ -571,13 +609,30 @@ export const updateUser = asyncHandler(
             if (isShadow && previousRole !== "shadow_coach") {
               linkedCoachDoc.currentPhase = 1;
               linkedCoachDoc.trainingStartDate = new Date();
+              linkedCoachDoc.shadowCategory = resolvedShadowCategory ?? DEFAULT_SHADOW_CATEGORY;
+            } else if (isShadow && resolvedShadowCategory) {
+              linkedCoachDoc.shadowCategory = resolvedShadowCategory;
             }
             await linkedCoachDoc.save();
           }
         }
 
         if (isShadow && linkedCoachDoc) {
-          await ShadowCoachService.initializeProgress(linkedCoachDoc._id as any, user._id as any);
+          await ShadowCoachService.initializeProgress(
+            linkedCoachDoc._id as any,
+            user._id as any,
+            null,
+            resolvedShadowCategory ??
+              (isValidShadowCategory(linkedCoachDoc.shadowCategory)
+                ? linkedCoachDoc.shadowCategory
+                : DEFAULT_SHADOW_CATEGORY)
+          );
+          if (resolvedShadowCategory) {
+            await ShadowCoachService.updateShadowCategory(
+              linkedCoachDoc._id as any,
+              resolvedShadowCategory
+            );
+          }
         }
       } else if (previousRole === "shadow_coach" && role !== "shadow_coach") {
         await Coach.updateMany(

@@ -30,6 +30,14 @@ export interface IAttendanceConfirmation {
   notes?: string;
 }
 
+export interface IShadowCoachAttendance {
+  confirmed: boolean;
+  confirmedAt?: Date;
+  confirmedByCoachId?: Types.ObjectId;
+  confirmedByCoachName?: string;
+  notes?: string;
+}
+
 export interface IScheduledClass extends Document {
   cid: Types.ObjectId;
   locationId: Types.ObjectId;
@@ -41,6 +49,7 @@ export interface IScheduledClass extends Document {
   coachName?: string;
   shadowCoachId?: Types.ObjectId;
   shadowCoachName?: string;
+  shadowCoachAttendance?: IShadowCoachAttendance;
   scans: IMemberScan[];
   waitlistedMembers: IWaitlistedMember[];
   waitingList: string[];
@@ -201,6 +210,13 @@ const ScheduledClassSchema = new Schema<
   shadowCoachName: {
     type: String,
     required: false,
+  },
+  shadowCoachAttendance: {
+    confirmed: { type: Boolean, default: false },
+    confirmedAt: { type: Date },
+    confirmedByCoachId: { type: Schema.Types.ObjectId, ref: "Coach" },
+    confirmedByCoachName: { type: String },
+    notes: { type: String },
   },
   scans: [MemberScanSchema],
   waitingList: {
