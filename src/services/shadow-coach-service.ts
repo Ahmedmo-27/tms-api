@@ -8,17 +8,31 @@ import Coach, { ICoach } from "../models/coach";
 import User, { IUser } from "../models/user";
 import Class from "../models/class";
 import Location from "../models/location";
+import ScheduledClass from "../models/scheduledClass";
+import PtShadowLog from "../models/ptShadowLog";
 import CoachNotification from "../models/coachNotification";
 import { formatInTimeZone } from "date-fns-tz";
 import { getIO } from "../config/socket";
 import { BadRequestError, NotFoundError, ForbiddenError } from "../core/ApiError";
 import logger from "../config/logger";
+import {
+  DEFAULT_SHADOW_CATEGORY,
+  getShadowCategoryLabel,
+  getTrackingModeForCategory,
+  isValidShadowCategory,
+  normalizeClassCategoryToShadowCategory,
+  ShadowCategory,
+  ShadowTrackingMode,
+} from "../utils/shadowCoachCategories";
 
 export interface ShadowCoachSummaryDto {
   coachId: string;
   coachName: string;
   phoneNumber: string;
   userId?: string;
+  shadowCategory: ShadowCategory;
+  shadowCategoryLabel: string;
+  trackingMode: ShadowTrackingMode;
   currentPhase: number;
   phaseLabel: string;
   status: "in_progress" | "completed_pending_review" | "graduated" | "retained";
@@ -29,6 +43,9 @@ export interface ShadowCoachSummaryDto {
   progressPercent: number;
   isCompleted: boolean;
   canEvaluate: boolean;
+  attendedClassesCount?: number;
+  totalPtHours?: number;
+  totalPtSessions?: number;
   reviewedBy?: string;
   reviewedAt?: string;
   reviewDecision?: "promoted" | "retained";
@@ -50,10 +67,15 @@ export class ShadowCoachService {
   static async initializeProgress(
     coachId: Types.ObjectId | string,
     userId: Types.ObjectId | string,
-    session?: ClientSession | null
+    session?: ClientSession | null,
+    shadowCategory?: ShadowCategory
   ): Promise<IShadowCoachProgress> {
     const cId = new Types.ObjectId(coachId);
     const uId = new Types.ObjectId(userId);
+    const resolvedCategory: ShadowCategory =
+      shadowCategory && isValidShadowCategory(shadowCategory)
+        ? shadowCategory
+        : DEFAULT_SHADOW_CATEGORY;
 
     let progress = await ShadowCoachProgress.findOne({ coachId: cId }).session(
       session ?? null
@@ -62,13 +84,18 @@ export class ShadowCoachService {
       progress = new ShadowCoachProgress({
         coachId: cId,
         userId: uId,
+        shadowCategory: resolvedCategory,
         currentPhase: 1,
         startDate: new Date(),
         status: "in_progress",
-        phases: buildInitialPhases(),
+        phases: buildInitialPhases(resolvedCategory),
       });
       await progress.save(session ? { session } : {});
-      logger.info("Initialized shadow coach progress", { coachId: cId, userId: uId });
+      logger.info("Initialized shadow coach progress", {
+        coachId: cId,
+        userId: uId,
+        shadowCategory: resolvedCategory,
+      });
     }
     return progress;
   }
@@ -89,64 +116,163 @@ export class ShadowCoachService {
           "Shadow coach does not have an associated user account"
         );
       }
-      progress = await this.initializeProgress(coach._id as Types.ObjectId, coach.userId);
+      const coachCategory: ShadowCategory = isValidShadowCategory(coach.shadowCategory)
+        ? coach.shadowCategory
+        : DEFAULT_SHADOW_CATEGORY;
+      progress = await this.initializeProgress(
+        coach._id as Types.ObjectId,
+        coach.userId,
+        null,
+        coachCategory
+      );
     }
     return progress!;
   }
 
-  static async listShadowCoaches(): Promise<ShadowCoachSummaryDto[]> {
-    const coaches = await Coach.find({ isShadowCoach: true })
+  static async listShadowCoaches(categoryFilter?: string): Promise<ShadowCoachSummaryDto[]> {
+    const coachQuery: Record<string, any> = { isShadowCoach: true };
+    const normalizedFilter = categoryFilter
+      ? normalizeClassCategoryToShadowCategory(categoryFilter) ||
+        (isValidShadowCategory(categoryFilter) ? categoryFilter : null)
+      : null;
+
+    if (categoryFilter && categoryFilter !== "ALL" && normalizedFilter) {
+      if (normalizedFilter === DEFAULT_SHADOW_CATEGORY) {
+        coachQuery.$or = [
+          { shadowCategory: normalizedFilter },
+          { shadowCategory: { $exists: false } },
+          { shadowCategory: null },
+        ];
+      } else {
+        coachQuery.shadowCategory = normalizedFilter;
+      }
+    }
+
+    const coaches = await Coach.find(coachQuery)
       .populate("userId", "name phoneNumber role")
       .lean();
 
     const coachIds = coaches.map((c) => c._id);
-    const progressList = await ShadowCoachProgress.find({
-      coachId: { $in: coachIds },
-    }).lean();
+    const [progressList, attendanceAgg, ptLogAgg] = await Promise.all([
+      ShadowCoachProgress.find({ coachId: { $in: coachIds } }).lean(),
+      ScheduledClass.aggregate([
+        {
+          $match: {
+            shadowCoachId: { $in: coachIds },
+            "shadowCoachAttendance.confirmed": true,
+          },
+        },
+        {
+          $group: {
+            _id: "$shadowCoachId",
+            count: { $sum: 1 },
+          },
+        },
+      ]),
+      PtShadowLog.aggregate([
+        { $match: { shadowCoachId: { $in: coachIds } } },
+        {
+          $group: {
+            _id: "$shadowCoachId",
+            totalHours: { $sum: "$hours" },
+            totalSessions: { $sum: 1 },
+          },
+        },
+      ]),
+    ]);
 
     const progressMap = new Map<string, any>();
     for (const p of progressList) {
       progressMap.set(p.coachId.toString(), p);
     }
 
+    const attendanceMap = new Map<string, number>();
+    for (const row of attendanceAgg) {
+      if (row._id) attendanceMap.set(row._id.toString(), row.count || 0);
+    }
+
+    const ptMap = new Map<string, { totalHours: number; totalSessions: number }>();
+    for (const row of ptLogAgg) {
+      if (row._id) {
+        ptMap.set(row._id.toString(), {
+          totalHours: Math.round((row.totalHours || 0) * 100) / 100,
+          totalSessions: row.totalSessions || 0,
+        });
+      }
+    }
+
     const summaries: ShadowCoachSummaryDto[] = [];
     for (const c of coaches) {
-      const p = progressMap.get(c._id.toString());
+      const idStr = c._id.toString();
+      const p = progressMap.get(idStr);
+      const shadowCategory: ShadowCategory = isValidShadowCategory(c.shadowCategory)
+        ? c.shadowCategory
+        : isValidShadowCategory(p?.shadowCategory)
+        ? p.shadowCategory
+        : DEFAULT_SHADOW_CATEGORY;
+      const trackingMode = getTrackingModeForCategory(shadowCategory);
+
       let completedCount = 0;
       let totalCount = 0;
 
-      if (p && Array.isArray(p.phases)) {
-        for (const phase of p.phases) {
-          if (Array.isArray(phase.checklist)) {
-            for (const item of phase.checklist) {
-              totalCount++;
-              if (item.isDone) completedCount++;
+      if (trackingMode === "checklist") {
+        if (p && Array.isArray(p.phases) && p.phases.length > 0) {
+          for (const phase of p.phases) {
+            if (Array.isArray(phase.checklist)) {
+              for (const item of phase.checklist) {
+                totalCount++;
+                if (item.isDone) completedCount++;
+              }
             }
           }
+        } else {
+          totalCount = 11; // 4 + 3 + 4 standard items
         }
-      } else {
-        totalCount = 11; // 4 + 3 + 4 standard items
       }
 
-      const progressPercent = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
-      const isCompleted = totalCount > 0 && completedCount >= totalCount;
+      const progressPercent =
+        trackingMode === "checklist" && totalCount > 0
+          ? Math.round((completedCount / totalCount) * 100)
+          : 0;
+      const isCompleted =
+        trackingMode === "checklist" && totalCount > 0 && completedCount >= totalCount;
       const currentPhase = p?.currentPhase ?? c.currentPhase ?? 1;
+      const status =
+        p?.status ?? (isCompleted ? "completed_pending_review" : "in_progress");
+
+      const canEvaluate =
+        trackingMode === "checklist"
+          ? isCompleted && (status === "in_progress" || status === "completed_pending_review")
+          : status === "in_progress" || status === "completed_pending_review";
+
+      const attendedClassesCount =
+        trackingMode === "attendance" ? attendanceMap.get(idStr) ?? 0 : undefined;
+      const ptStats = trackingMode === "pt_hours" ? ptMap.get(idStr) : undefined;
 
       summaries.push({
-        coachId: c._id.toString(),
+        coachId: idStr,
         coachName: c.coachName,
         phoneNumber: c.phoneNumber,
         userId: c.userId ? (c.userId as any)._id?.toString() || c.userId.toString() : undefined,
+        shadowCategory,
+        shadowCategoryLabel: getShadowCategoryLabel(shadowCategory),
+        trackingMode,
         currentPhase,
-        phaseLabel: this.getPhaseLabel(currentPhase),
-        status: p?.status ?? (isCompleted ? "completed_pending_review" : "in_progress"),
+        phaseLabel:
+          trackingMode === "checklist"
+            ? this.getPhaseLabel(currentPhase)
+            : getShadowCategoryLabel(shadowCategory),
+        status,
         startDate: p?.startDate?.toISOString() ?? c.trainingStartDate?.toISOString() ?? new Date().toISOString(),
         completedDate: p?.completedDate ? p.completedDate.toISOString() : undefined,
         completedCount,
         totalCount,
         progressPercent,
         isCompleted,
-        canEvaluate: isCompleted && (p?.status === "in_progress" || p?.status === "completed_pending_review"),
+        canEvaluate,
+        attendedClassesCount,
+        totalPtHours: trackingMode === "pt_hours" ? ptStats?.totalHours ?? 0 : undefined,
+        totalPtSessions: trackingMode === "pt_hours" ? ptStats?.totalSessions ?? 0 : undefined,
         reviewedBy: p?.reviewedBy?.toString(),
         reviewedAt: p?.reviewedAt ? p.reviewedAt.toISOString() : undefined,
         reviewDecision: p?.reviewDecision,
@@ -164,42 +290,134 @@ export class ShadowCoachService {
       throw new NotFoundError("COACH_NOT_FOUND", "Coach not found", { coachId });
     }
 
+    const shadowCategory: ShadowCategory = isValidShadowCategory(coach.shadowCategory)
+      ? coach.shadowCategory
+      : isValidShadowCategory(progress.shadowCategory)
+      ? progress.shadowCategory
+      : DEFAULT_SHADOW_CATEGORY;
+    const trackingMode = getTrackingModeForCategory(shadowCategory);
+
     let completedCount = 0;
     let totalCount = 0;
+    let phaseStats: any[] = [];
 
-    const phaseStats = progress.phases.map((ph) => {
-      const phTotal = ph.checklist.length;
-      const phDone = ph.checklist.filter((i) => i.isDone).length;
-      completedCount += phDone;
-      totalCount += phTotal;
-      return {
-        phaseNumber: ph.phaseNumber,
-        title: ph.title,
-        guidelines: ph.guidelines,
-        total: phTotal,
-        done: phDone,
-        isPhaseComplete: phTotal > 0 && phDone >= phTotal,
-        checklist: ph.checklist,
-      };
-    });
+    if (trackingMode === "checklist") {
+      const effectivePhases =
+        progress.phases && progress.phases.length > 0
+          ? progress.phases
+          : buildInitialPhases(shadowCategory);
 
-    const isAllComplete = totalCount > 0 && completedCount >= totalCount;
+      phaseStats = effectivePhases.map((ph) => {
+        const phTotal = ph.checklist.length;
+        const phDone = ph.checklist.filter((i) => i.isDone).length;
+        completedCount += phDone;
+        totalCount += phTotal;
+        return {
+          phaseNumber: ph.phaseNumber,
+          title: ph.title,
+          guidelines: ph.guidelines,
+          total: phTotal,
+          done: phDone,
+          isPhaseComplete: phTotal > 0 && phDone >= phTotal,
+          checklist: ph.checklist,
+        };
+      });
+    }
+
+    const isAllComplete =
+      trackingMode === "checklist" && totalCount > 0 && completedCount >= totalCount;
+    const canEvaluate =
+      trackingMode === "checklist"
+        ? isAllComplete &&
+          (progress.status === "in_progress" || progress.status === "completed_pending_review")
+        : progress.status === "in_progress" || progress.status === "completed_pending_review";
+
+    let attendedClassesCount: number | undefined;
+    let attendedClasses: any[] | undefined;
+    if (trackingMode === "attendance") {
+      const confirmedClasses = await ScheduledClass.find({
+        shadowCoachId: coach._id,
+        "shadowCoachAttendance.confirmed": true,
+      })
+        .sort({ startTime: -1 })
+        .limit(100)
+        .populate("cid", "title name category")
+        .populate("locationId", "branchName name location")
+        .populate("coachId", "coachName")
+        .lean();
+
+      attendedClassesCount = confirmedClasses.length;
+      attendedClasses = confirmedClasses.map((cls: any) => ({
+        scheduledClassId: cls._id.toString(),
+        classTitle: cls.cid?.title || cls.cid?.name || "Class Session",
+        category: cls.cid?.category || "",
+        startTime: cls.startTime,
+        endTime: cls.endTime,
+        location: cls.locationId?.branchName || cls.locationId?.name || "Main Branch",
+        leadCoaches: Array.isArray(cls.coachId)
+          ? cls.coachId.map((c: any) => c.coachName || "Coach").join(", ")
+          : cls.coachName || "Lead Coach",
+        confirmedAt: cls.shadowCoachAttendance?.confirmedAt,
+        confirmedByCoachName: cls.shadowCoachAttendance?.confirmedByCoachName,
+        notes: cls.shadowCoachAttendance?.notes,
+      }));
+    }
+
+    let totalPtHours: number | undefined;
+    let totalPtSessions: number | undefined;
+    let ptLogs: any[] | undefined;
+    if (trackingMode === "pt_hours") {
+      const logs = await PtShadowLog.find({ shadowCoachId: coach._id })
+        .sort({ sessionDate: -1, createdAt: -1 })
+        .limit(200)
+        .lean();
+
+      totalPtSessions = logs.length;
+      totalPtHours =
+        Math.round(logs.reduce((sum, l) => sum + (Number(l.hours) || 0), 0) * 100) / 100;
+      ptLogs = logs.map((l) => ({
+        _id: l._id.toString(),
+        shadowCoachId: l.shadowCoachId.toString(),
+        leadCoachId: l.leadCoachId.toString(),
+        leadCoachName: l.leadCoachName,
+        clientId: l.clientId.toString(),
+        clientName: l.clientName,
+        sessionDate: l.sessionDate,
+        hours: l.hours,
+        notes: l.notes,
+        createdAt: l.createdAt,
+      }));
+    }
 
     return {
       coachId: (coach._id as Types.ObjectId).toString(),
       coachName: coach.coachName,
       phoneNumber: coach.phoneNumber,
       userId: coach.userId ? (coach.userId as any)._id?.toString() || coach.userId.toString() : null,
+      shadowCategory,
+      shadowCategoryLabel: getShadowCategoryLabel(shadowCategory),
+      trackingMode,
       currentPhase: progress.currentPhase,
-      phaseLabel: this.getPhaseLabel(progress.currentPhase),
+      phaseLabel:
+        trackingMode === "checklist"
+          ? this.getPhaseLabel(progress.currentPhase)
+          : getShadowCategoryLabel(shadowCategory),
       status: progress.status,
       startDate: progress.startDate,
       completedDate: progress.completedDate,
       totalCount,
       completedCount,
-      progressPercent: totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0,
+      progressPercent:
+        trackingMode === "checklist" && totalCount > 0
+          ? Math.round((completedCount / totalCount) * 100)
+          : 0,
       isAllComplete,
-      canEvaluate: isAllComplete && (progress.status === "in_progress" || progress.status === "completed_pending_review"),
+      canEvaluate,
+      attendedClassesCount,
+      attendedClasses,
+      totalPtHours,
+      totalPtSessions,
+      ptLogs,
       reviewDecision: progress.reviewDecision,
       reviewedAt: progress.reviewedAt,
       reviewNotes: progress.reviewNotes,
@@ -444,5 +662,226 @@ export class ShadowCoachService {
     } catch (err) {
       logger.error("Failed to notify shadow coach of class assignment", { error: err });
     }
+  }
+
+  static async markStudioAttendance(
+    scheduledClassId: string | Types.ObjectId,
+    attended: boolean,
+    verifierCoach: { _id: Types.ObjectId; coachName?: string },
+    notes?: string
+  ) {
+    const cls = await ScheduledClass.findById(scheduledClassId);
+    if (!cls) {
+      throw new NotFoundError("CLASS_NOT_FOUND", "Scheduled class not found", {
+        scheduledClassId,
+      });
+    }
+    if (!cls.shadowCoachId) {
+      throw new NotFoundError(
+        "NO_SHADOW_COACH",
+        "This class does not have an assigned shadow coach",
+        { scheduledClassId }
+      );
+    }
+
+    const shadowCoach = await Coach.findById(cls.shadowCoachId);
+    const shadowCategory: ShadowCategory = isValidShadowCategory(shadowCoach?.shadowCategory)
+      ? shadowCoach!.shadowCategory!
+      : DEFAULT_SHADOW_CATEGORY;
+    if (getTrackingModeForCategory(shadowCategory) !== "attendance") {
+      throw new BadRequestError(
+        "INVALID_TRACKING_MODE",
+        "Attendance-only confirmation is only available for Studio/attendance-mode shadow coaches"
+      );
+    }
+
+    cls.shadowCoachAttendance = {
+      confirmed: Boolean(attended),
+      confirmedAt: attended ? new Date() : undefined,
+      confirmedByCoachId: attended ? verifierCoach._id : undefined,
+      confirmedByCoachName: attended ? verifierCoach.coachName ?? "Lead Coach" : undefined,
+      notes: notes !== undefined ? notes : cls.shadowCoachAttendance?.notes,
+    };
+    await cls.save();
+
+    return this.getProgress(cls.shadowCoachId);
+  }
+
+  static async updateShadowCategory(
+    coachId: string | Types.ObjectId,
+    shadowCategory: ShadowCategory
+  ) {
+    if (!isValidShadowCategory(shadowCategory)) {
+      throw new BadRequestError("INVALID_SHADOW_CATEGORY", "Invalid shadow coach category", {
+        shadowCategory,
+      });
+    }
+
+    const coach = await Coach.findById(coachId);
+    if (!coach) {
+      throw new NotFoundError("COACH_NOT_FOUND", "Coach not found", { coachId });
+    }
+
+    coach.shadowCategory = shadowCategory;
+    await coach.save();
+
+    const progress = await this.getOrCreateProgress(coachId);
+    progress.shadowCategory = shadowCategory;
+    if (getTrackingModeForCategory(shadowCategory) === "checklist" && (!progress.phases || progress.phases.length === 0)) {
+      progress.phases = buildInitialPhases(shadowCategory);
+    }
+    await progress.save();
+
+    return this.getProgress(coachId);
+  }
+
+  static async listPtShadowCoaches() {
+    const coaches = await Coach.find({
+      isShadowCoach: true,
+      shadowCategory: "PERSONAL_TRAINING",
+    })
+      .select("coachName phoneNumber shadowCategory")
+      .sort({ coachName: 1 })
+      .lean();
+
+    return coaches.map((c) => ({
+      coachId: c._id.toString(),
+      coachName: c.coachName,
+      phoneNumber: c.phoneNumber,
+      shadowCategory: "PERSONAL_TRAINING" as ShadowCategory,
+    }));
+  }
+
+  static async createPtShadowLog(params: {
+    shadowCoachId: string;
+    leadCoachDocId: Types.ObjectId;
+    leadCoachName: string;
+    loggedByUserId: Types.ObjectId;
+    clientId: string;
+    sessionDate: string | Date;
+    hours: number;
+    notes?: string;
+  }) {
+    if (!Types.ObjectId.isValid(params.shadowCoachId)) {
+      throw new BadRequestError("INVALID_SHADOW_COACH_ID", "Invalid shadowCoachId");
+    }
+    if (!Types.ObjectId.isValid(params.clientId)) {
+      throw new BadRequestError("INVALID_CLIENT_ID", "Invalid clientId");
+    }
+    const numericHours = Number(params.hours);
+    if (isNaN(numericHours) || numericHours < 0.25 || numericHours > 12) {
+      throw new BadRequestError("INVALID_HOURS", "Hours must be between 0.25 and 12");
+    }
+
+    const shadowCoach = await Coach.findById(params.shadowCoachId);
+    if (!shadowCoach || !shadowCoach.isShadowCoach) {
+      throw new NotFoundError("SHADOW_COACH_NOT_FOUND", "Shadow coach not found");
+    }
+    if (shadowCoach.shadowCategory !== "PERSONAL_TRAINING") {
+      throw new BadRequestError(
+        "INVALID_SHADOW_CATEGORY",
+        "PT hours can only be logged for Personal Training (PT) shadow coaches"
+      );
+    }
+
+    const clientUser = await User.findById(params.clientId).select("name phoneNumber");
+    if (!clientUser) {
+      throw new NotFoundError("CLIENT_NOT_FOUND", "Client user not found");
+    }
+
+    const parsedDate = new Date(params.sessionDate);
+    if (isNaN(parsedDate.getTime())) {
+      throw new BadRequestError("INVALID_DATE", "Invalid sessionDate");
+    }
+
+    const log = await PtShadowLog.create({
+      shadowCoachId: shadowCoach._id,
+      leadCoachId: params.leadCoachDocId,
+      leadCoachName: params.leadCoachName || "PT Coach",
+      clientId: clientUser._id,
+      clientName: clientUser.name || "Client",
+      sessionDate: parsedDate,
+      hours: Math.round(numericHours * 100) / 100,
+      notes: params.notes?.trim() || undefined,
+      loggedByUserId: params.loggedByUserId,
+    });
+
+    return {
+      _id: (log._id as Types.ObjectId).toString(),
+      shadowCoachId: log.shadowCoachId.toString(),
+      shadowCoachName: shadowCoach.coachName,
+      leadCoachId: log.leadCoachId.toString(),
+      leadCoachName: log.leadCoachName,
+      clientId: log.clientId.toString(),
+      clientName: log.clientName,
+      sessionDate: log.sessionDate,
+      hours: log.hours,
+      notes: log.notes,
+      createdAt: log.createdAt,
+    };
+  }
+
+  static async listPtShadowLogs(filter: {
+    shadowCoachId?: string;
+    leadCoachId?: Types.ObjectId | string;
+    clientId?: string;
+  }) {
+    const query: Record<string, any> = {};
+    if (filter.shadowCoachId && Types.ObjectId.isValid(filter.shadowCoachId)) {
+      query.shadowCoachId = new Types.ObjectId(filter.shadowCoachId);
+    }
+    if (filter.leadCoachId && Types.ObjectId.isValid(filter.leadCoachId.toString())) {
+      query.leadCoachId = new Types.ObjectId(filter.leadCoachId.toString());
+    }
+    if (filter.clientId && Types.ObjectId.isValid(filter.clientId)) {
+      query.clientId = new Types.ObjectId(filter.clientId);
+    }
+
+    const logs = await PtShadowLog.find(query)
+      .populate("shadowCoachId", "coachName")
+      .sort({ sessionDate: -1, createdAt: -1 })
+      .limit(200)
+      .lean();
+
+    return logs.map((l: any) => ({
+      _id: l._id.toString(),
+      shadowCoachId: (l.shadowCoachId?._id || l.shadowCoachId).toString(),
+      shadowCoachName: l.shadowCoachId?.coachName || "",
+      leadCoachId: l.leadCoachId.toString(),
+      leadCoachName: l.leadCoachName,
+      clientId: l.clientId.toString(),
+      clientName: l.clientName,
+      sessionDate: l.sessionDate,
+      hours: l.hours,
+      notes: l.notes,
+      createdAt: l.createdAt,
+    }));
+  }
+
+  static async deletePtShadowLog(
+    logId: string,
+    requester: { userId: Types.ObjectId; role?: string }
+  ) {
+    if (!Types.ObjectId.isValid(logId)) {
+      throw new BadRequestError("INVALID_ID", "Invalid logId");
+    }
+    const log = await PtShadowLog.findById(logId);
+    if (!log) {
+      throw new NotFoundError("LOG_NOT_FOUND", "PT shadow log not found");
+    }
+
+    const isManager = ["managing_coach", "management", "branch_admin"].includes(
+      requester.role || ""
+    );
+    const isLogger = log.loggedByUserId.toString() === requester.userId.toString();
+    if (!isManager && !isLogger) {
+      throw new ForbiddenError(
+        "INSUFFICIENT_PERMISSIONS",
+        "Only the coach who logged this session or a managing coach can delete it"
+      );
+    }
+
+    await PtShadowLog.findByIdAndDelete(logId);
+    return { deleted: true, logId };
   }
 }

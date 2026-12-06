@@ -20,6 +20,13 @@ import {
   getMyShadowChecklist,
   assignClassShadowCoach,
   getUpcomingClassesForAssignment,
+  markClassShadowAttendance,
+  updateManagingShadowCoachCategory,
+  getPtShadowCoaches,
+  getPtShadowClients,
+  getPtShadowLogs,
+  createPtShadowLog,
+  deletePtShadowLog,
 } from "../controllers/coach/shadow-coach-controller";
 import { cacheResponse, invalidateCache } from "../middlewares/cacheResponse";
 import { CacheTags, coachTag } from "../cache/response-cache";
@@ -77,14 +84,23 @@ router.get(
 // Shadow Coach Personal Checklist Tracker (for shadow coaches)
 router.get("/shadow/my-checklist", coachGuard, getMyShadowChecklist);
 
-// Shadow Coach Checklist (lead coach & managing coach)
+// Shadow Coach Checklist & Studio Attendance (lead coach & managing coach)
 router.get("/classes/:scid/shadow-checklist", coachGuard, getClassShadowChecklist);
 router.patch("/classes/:scid/shadow-checklist", coachGuard, updateClassShadowChecklist);
+router.patch("/classes/:scid/shadow-attendance", coachGuard, markClassShadowAttendance);
+
+// PT Shadow Coach Hours Logging (PT coaches, managing coaches, and shadow coaches viewing own logs)
+router.get("/pt-shadow-coaches", coachGuard, getPtShadowCoaches);
+router.get("/pt-shadow-clients", coachGuard, getPtShadowClients);
+router.get("/pt-shadow-logs", coachGuard, getPtShadowLogs);
+router.post("/pt-shadow-logs", coachGuard, createPtShadowLog);
+router.delete("/pt-shadow-logs/:logId", coachGuard, deletePtShadowLog);
 
 // Managing Coach — Shadow Coach Program Management
 router.get("/managing/shadow-coaches", coachGuard, requireShadowCoachManager, getManagingShadowCoaches);
 router.get("/managing/shadow-coaches/:coachId", coachGuard, requireShadowCoachManager, getManagingShadowCoachDetail);
 router.patch("/managing/shadow-coaches/:coachId/phase", coachGuard, requireShadowCoachManager, updateManagingShadowCoachPhase);
+router.patch("/managing/shadow-coaches/:coachId/category", coachGuard, requireShadowCoachManager, updateManagingShadowCoachCategory);
 router.post("/managing/shadow-coaches/:coachId/decision", coachGuard, requireShadowCoachManager, evaluateManagingShadowCoach);
 router.get("/managing/classes/upcoming", coachGuard, requireShadowCoachManager, getUpcomingClassesForAssignment);
 router.patch(

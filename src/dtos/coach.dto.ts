@@ -73,6 +73,9 @@ export interface ShadowCoachRefDto {
   name: string;
   currentPhase: number;
   phaseLabel: string;
+  shadowCategory?: string;
+  shadowCategoryLabel?: string;
+  trackingMode?: string;
 }
 
 export interface ScheduleSessionDto {
@@ -141,6 +144,9 @@ export interface CoachMeDto {
   scansCategories?: string[];
   canViewPtReports?: boolean;
   isShadowCoach?: boolean;
+  shadowCategory?: string;
+  shadowCategoryLabel?: string;
+  trackingMode?: string;
   currentPhase?: number;
 }
 

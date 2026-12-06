@@ -13,6 +13,12 @@ import User from "../models/user";
 import Location from "../models/location";
 import { BadRequestError, ForbiddenError, NotFoundError } from "../core/ApiError";
 import { ShadowCoachService } from "./shadow-coach-service";
+import {
+  DEFAULT_SHADOW_CATEGORY,
+  getShadowCategoryLabel,
+  getTrackingModeForCategory,
+  isValidShadowCategory,
+} from "../utils/shadowCoachCategories";
 import { cairoDaysUntil, isPackageExpired } from "../utils/timezone";
 import {
   ClientResponseDto,
@@ -937,7 +943,7 @@ export class CoachService {
     })
       .populate("locationId")
       .populate("coachId", "coachName")
-      .populate("shadowCoachId", "coachName phoneNumber currentPhase")
+      .populate("shadowCoachId", "coachName phoneNumber currentPhase shadowCategory")
       .sort({ startTime: 1 });
 
     // Batch fetch 1: Classes
@@ -1057,18 +1063,31 @@ export class CoachService {
         coachNames: allCoachNames || sessionCoachName,
         allCoachNames,
         shadowCoach: scheduledClass.shadowCoachId
-          ? {
-              id: ((scheduledClass.shadowCoachId as any)._id || scheduledClass.shadowCoachId).toString(),
-              name: (scheduledClass.shadowCoachId as any).coachName || scheduledClass.shadowCoachName || "",
-              currentPhase: (scheduledClass.shadowCoachId as any).currentPhase || 1,
-              phaseLabel: ShadowCoachService.getPhaseLabel((scheduledClass.shadowCoachId as any).currentPhase || 1),
-            }
+          ? (() => {
+              const scObj = scheduledClass.shadowCoachId as any;
+              const cat = isValidShadowCategory(scObj.shadowCategory)
+                ? scObj.shadowCategory
+                : DEFAULT_SHADOW_CATEGORY;
+              const phase = scObj.currentPhase || 1;
+              return {
+                id: (scObj._id || scObj).toString(),
+                name: scObj.coachName || scheduledClass.shadowCoachName || "",
+                currentPhase: phase,
+                phaseLabel: ShadowCoachService.getPhaseLabel(phase),
+                shadowCategory: cat,
+                shadowCategoryLabel: getShadowCategoryLabel(cat),
+                trackingMode: getTrackingModeForCategory(cat),
+              };
+            })()
           : scheduledClass.shadowCoachName
           ? {
               id: "",
               name: scheduledClass.shadowCoachName,
               currentPhase: 1,
               phaseLabel: ShadowCoachService.getPhaseLabel(1),
+              shadowCategory: DEFAULT_SHADOW_CATEGORY,
+              shadowCategoryLabel: getShadowCategoryLabel(DEFAULT_SHADOW_CATEGORY),
+              trackingMode: getTrackingModeForCategory(DEFAULT_SHADOW_CATEGORY),
             }
           : null,
         clients
@@ -1227,7 +1246,7 @@ export class CoachService {
       .populate<{ "scans.uid": any }>("scans.uid")
       .populate("locationId")
       .populate("coachId", "coachName")
-      .populate("shadowCoachId", "coachName phoneNumber currentPhase")
+      .populate("shadowCoachId", "coachName phoneNumber currentPhase shadowCategory")
       .sort({ startTime: 1 });
 
     const classIds = Array.from(new Set(scheduledClasses.map(sc => sc.cid.toString())));
@@ -1340,18 +1359,31 @@ export class CoachService {
         coachNames:  allCoachNames || sessionCoachName,
         allCoachNames,
         shadowCoach: sc.shadowCoachId
-          ? {
-              id: ((sc.shadowCoachId as any)._id || sc.shadowCoachId).toString(),
-              name: (sc.shadowCoachId as any).coachName || sc.shadowCoachName || "",
-              currentPhase: (sc.shadowCoachId as any).currentPhase || 1,
-              phaseLabel: ShadowCoachService.getPhaseLabel((sc.shadowCoachId as any).currentPhase || 1),
-            }
+          ? (() => {
+              const scObj = sc.shadowCoachId as any;
+              const cat = isValidShadowCategory(scObj.shadowCategory)
+                ? scObj.shadowCategory
+                : DEFAULT_SHADOW_CATEGORY;
+              const phase = scObj.currentPhase || 1;
+              return {
+                id: (scObj._id || scObj).toString(),
+                name: scObj.coachName || sc.shadowCoachName || "",
+                currentPhase: phase,
+                phaseLabel: ShadowCoachService.getPhaseLabel(phase),
+                shadowCategory: cat,
+                shadowCategoryLabel: getShadowCategoryLabel(cat),
+                trackingMode: getTrackingModeForCategory(cat),
+              };
+            })()
           : sc.shadowCoachName
           ? {
               id: "",
               name: sc.shadowCoachName,
               currentPhase: 1,
               phaseLabel: ShadowCoachService.getPhaseLabel(1),
+              shadowCategory: DEFAULT_SHADOW_CATEGORY,
+              shadowCategoryLabel: getShadowCategoryLabel(DEFAULT_SHADOW_CATEGORY),
+              trackingMode: getTrackingModeForCategory(DEFAULT_SHADOW_CATEGORY),
             }
           : null,
         scans,
@@ -1671,6 +1703,11 @@ export class CoachService {
 
     const isShadowCoach = user.role === "shadow_coach" || Boolean(coachDoc?.isShadowCoach);
     const currentPhase = coachDoc?.currentPhase ?? 1;
+    const shadowCategory = isShadowCoach
+      ? isValidShadowCategory(coachDoc?.shadowCategory)
+        ? coachDoc!.shadowCategory!
+        : DEFAULT_SHADOW_CATEGORY
+      : undefined;
 
     return {
       name: user.name ?? "",
@@ -1684,6 +1721,9 @@ export class CoachService {
       scansCategories: extraCategories,
       canViewPtReports,
       isShadowCoach,
+      shadowCategory,
+      shadowCategoryLabel: shadowCategory ? getShadowCategoryLabel(shadowCategory) : undefined,
+      trackingMode: shadowCategory ? getTrackingModeForCategory(shadowCategory) : undefined,
       currentPhase,
     };
   }

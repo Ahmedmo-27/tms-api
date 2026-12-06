@@ -1,4 +1,10 @@
 import mongoose, { Document, Schema, Types } from "mongoose";
+import {
+  DEFAULT_SHADOW_CATEGORY,
+  getTrackingModeForCategory,
+  SHADOW_CATEGORIES,
+  ShadowCategory,
+} from "../utils/shadowCoachCategories";
 
 export interface IChecklistItem {
   key: string;
@@ -21,6 +27,7 @@ export interface IPhaseProgress {
 export interface IShadowCoachProgress extends Document {
   coachId: Types.ObjectId;
   userId: Types.ObjectId;
+  shadowCategory: ShadowCategory;
   currentPhase: number; // 1, 2, 3
   startDate: Date;
   completedDate?: Date;
@@ -146,6 +153,12 @@ const ShadowCoachProgressSchema = new Schema<IShadowCoachProgress>(
       required: true,
       index: true,
     },
+    shadowCategory: {
+      type: String,
+      enum: SHADOW_CATEGORIES,
+      default: DEFAULT_SHADOW_CATEGORY,
+      index: true,
+    },
     currentPhase: {
       type: Number,
       required: true,
@@ -187,7 +200,12 @@ const ShadowCoachProgressSchema = new Schema<IShadowCoachProgress>(
   }
 );
 
-export const buildInitialPhases = (): IPhaseProgress[] => {
+export const buildInitialPhases = (
+  shadowCategory: ShadowCategory = DEFAULT_SHADOW_CATEGORY
+): IPhaseProgress[] => {
+  if (getTrackingModeForCategory(shadowCategory) !== "checklist") {
+    return [];
+  }
   return STANDARD_SHADOW_COACH_CURRICULUM.map((p) => ({
     phaseNumber: p.phaseNumber,
     title: p.title,

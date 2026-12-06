@@ -1,4 +1,5 @@
 import mongoose, { Document, Schema, Types } from "mongoose";
+import { SHADOW_CATEGORIES, ShadowCategory } from "../utils/shadowCoachCategories";
 
 export interface ICoach extends Document {
     coachName: string;
@@ -8,6 +9,7 @@ export interface ICoach extends Document {
     scansCategories?: string[];
     canViewPtReports?: boolean;
     isShadowCoach?: boolean;
+    shadowCategory?: ShadowCategory;
     currentPhase?: number;
     trainingStartDate?: Date;
 }
@@ -47,6 +49,12 @@ const CoachSchema: Schema<ICoach> = new Schema({
         default: false,
         required: false,
     },
+    shadowCategory: {
+        type: String,
+        enum: SHADOW_CATEGORIES,
+        default: "FUNCTIONAL_TRAINING",
+        required: false,
+    },
     currentPhase: {
         type: Number,
         default: 1,
@@ -63,6 +71,7 @@ const CoachSchema: Schema<ICoach> = new Schema({
 CoachSchema.index({ phoneNumber: 1 });
 CoachSchema.index({ coachName: 1 });
 CoachSchema.index({ isShadowCoach: 1 });
+CoachSchema.index({ isShadowCoach: 1, shadowCategory: 1 });
 
 const Coach = mongoose.model<ICoach>("Coach", CoachSchema);
 

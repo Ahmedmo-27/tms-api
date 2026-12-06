@@ -22,6 +22,13 @@ import { PaymentsService } from "./payments-service";
 import { NotificationsService } from "./notifications-service";
 import { WaitlistService } from "./waitlist-service";
 import { ShadowCoachService } from "./shadow-coach-service";
+import {
+  DEFAULT_SHADOW_CATEGORY,
+  getShadowCategoryLabel,
+  getTrackingModeForCategory,
+  isValidShadowCategory,
+  normalizeClassCategoryToShadowCategory,
+} from "../utils/shadowCoachCategories";
 import WaitlistEntry from "../models/waitlistEntry";
 import { CAIRO_TZ, startOfDateCairo, endOfDateCairo } from "../utils/timezone";
 import { formatInTimeZone } from "date-fns-tz";
@@ -157,11 +164,17 @@ export class SchedulerService {
       if (doc.shadowCoachId && typeof doc.shadowCoachId === "object") {
         const sc = doc.shadowCoachId;
         const phase = sc.currentPhase || 1;
+        const shadowCategory = isValidShadowCategory(sc.shadowCategory)
+          ? sc.shadowCategory
+          : DEFAULT_SHADOW_CATEGORY;
         doc.shadowCoach = {
           id: (sc._id || sc).toString(),
           name: sc.coachName || doc.shadowCoachName || "",
           currentPhase: phase,
           phaseLabel: ShadowCoachService.getPhaseLabel(phase),
+          shadowCategory,
+          shadowCategoryLabel: getShadowCategoryLabel(shadowCategory),
+          trackingMode: getTrackingModeForCategory(shadowCategory),
         };
       } else if (doc.shadowCoachName) {
         doc.shadowCoach = {
@@ -169,6 +182,9 @@ export class SchedulerService {
           name: doc.shadowCoachName,
           currentPhase: 1,
           phaseLabel: ShadowCoachService.getPhaseLabel(1),
+          shadowCategory: DEFAULT_SHADOW_CATEGORY,
+          shadowCategoryLabel: getShadowCategoryLabel(DEFAULT_SHADOW_CATEGORY),
+          trackingMode: getTrackingModeForCategory(DEFAULT_SHADOW_CATEGORY),
         };
       }
     }
@@ -308,7 +324,7 @@ export class SchedulerService {
       .populate({ path: "cid", populate: { path: "locations" } })
       .populate({ path: "locationId", select: "branchName location locationUrl" })
       .populate({ path: "coachId" })
-      .populate({ path: "shadowCoachId", select: "coachName phoneNumber currentPhase" })
+      .populate({ path: "shadowCoachId", select: "coachName phoneNumber currentPhase shadowCategory" })
       .populate({ path: "bookedMembers.uid", select: "name phoneNumber" })
       .populate({ path: "waitlistedMembers.uid", select: "name phoneNumber phone" })
       .sort({ startTime: 1 })
@@ -327,7 +343,7 @@ export class SchedulerService {
           .populate({ path: "cid", populate: { path: "locations" } })
           .populate({ path: "locationId", select: "branchName location locationUrl" })
           .populate({ path: "coachId" })
-          .populate({ path: "shadowCoachId", select: "coachName phoneNumber currentPhase" })
+          .populate({ path: "shadowCoachId", select: "coachName phoneNumber currentPhase shadowCategory" })
           .populate({ path: "bookedMembers.uid", select: "name phoneNumber" })
           .populate({ path: "waitlistedMembers.uid", select: "name phoneNumber phone" })
           .sort({ startTime: 1 })
@@ -353,7 +369,7 @@ export class SchedulerService {
       .populate({ path: "cid", populate: { path: "locations" } })
       .populate({ path: "locationId", select: "branchName location locationUrl" })
       .populate({ path: "coachId" })
-      .populate({ path: "shadowCoachId", select: "coachName phoneNumber currentPhase" })
+      .populate({ path: "shadowCoachId", select: "coachName phoneNumber currentPhase shadowCategory" })
       .populate({ path: "scans.uid" })
       .populate({ path: "bookedMembers.uid", select: "name phoneNumber" })
       .populate({ path: "waitlistedMembers.uid", select: "name phoneNumber phone" })
@@ -376,7 +392,7 @@ export class SchedulerService {
       .populate({ path: "cid", populate: { path: "locations" } })
       .populate({ path: "locationId", select: "branchName location locationUrl" })
       .populate({ path: "coachId" })
-      .populate({ path: "shadowCoachId", select: "coachName phoneNumber currentPhase" })
+      .populate({ path: "shadowCoachId", select: "coachName phoneNumber currentPhase shadowCategory" })
       .populate({ path: "scans.uid" })
       .populate({ path: "bookedMembers.uid", select: "name phoneNumber" })
       .populate({ path: "waitlistedMembers.uid", select: "name phoneNumber phone" })
@@ -450,6 +466,17 @@ export class SchedulerService {
       const shadowCoach = await Coach.findById(shadowCoachId);
       if (!shadowCoach) {
         throw new NotFoundError("SHADOW_COACH_NOT_FOUND", "Shadow coach not found", { shadowCoachId });
+      }
+      const classCategory = normalizeClassCategoryToShadowCategory(cls.category);
+      const coachCategory = isValidShadowCategory(shadowCoach.shadowCategory)
+        ? shadowCoach.shadowCategory
+        : DEFAULT_SHADOW_CATEGORY;
+      if (classCategory && coachCategory !== classCategory) {
+        throw new BadRequestError(
+          "SHADOW_CATEGORY_MISMATCH",
+          `Shadow coach "${shadowCoach.coachName}" is classified as ${getShadowCategoryLabel(coachCategory)} and cannot be assigned to a ${getShadowCategoryLabel(classCategory)} class`,
+          { coachCategory, classCategory }
+        );
       }
       resolvedShadowCoachId = shadowCoach._id as Types.ObjectId;
       resolvedShadowCoachName = shadowCoach.coachName;
@@ -561,7 +588,7 @@ export class SchedulerService {
         await NotificationsService.notifyUsers(
           bookedUserIds,
           "Class Cancelled",
-          `Your ${displayClassTitle} class on ${dateStr} at ${timeStr} has been cancelled.`,
+          `Unfortunately your ${displayClassTitle} on ${dateStr} at ${timeStr} has been cancelled. See you very soon 🙏🏻`,
           {
             type: "CLASS_CANCELLED",
             scid: scid.toString(),
@@ -625,6 +652,19 @@ export class SchedulerService {
         const scDoc = await Coach.findById(rawScId);
         if (!scDoc) {
           throw new NotFoundError("SHADOW_COACH_NOT_FOUND", "Shadow coach not found", { shadowCoachId: rawScId });
+        }
+        const existingScheduled = await ScheduledClass.findById(scid).populate("cid", "category");
+        const rawClassCategory = (existingScheduled?.cid as any)?.category;
+        const classCategory = normalizeClassCategoryToShadowCategory(rawClassCategory);
+        const coachCategory = isValidShadowCategory(scDoc.shadowCategory)
+          ? scDoc.shadowCategory
+          : DEFAULT_SHADOW_CATEGORY;
+        if (classCategory && coachCategory !== classCategory) {
+          throw new BadRequestError(
+            "SHADOW_CATEGORY_MISMATCH",
+            `Shadow coach "${scDoc.coachName}" is classified as ${getShadowCategoryLabel(coachCategory)} and cannot be assigned to a ${getShadowCategoryLabel(classCategory)} class`,
+            { coachCategory, classCategory }
+          );
         }
         resolvedShadowCoachId = scDoc._id as Types.ObjectId;
         resolvedShadowCoachName = scDoc.coachName;
