@@ -140,12 +140,13 @@ describe("scan cache invalidation and profile payload trimming", () => {
     jest.spyOn(Member, "findOne").mockReturnValue({
       populate: jest.fn().mockReturnValue({
         populate: jest.fn().mockReturnValue({
-          select: selectSpy,
-          then: (resolve: any) => Promise.resolve(mockMemberDoc).then(resolve),
+          populate: jest.fn().mockReturnValue({
+            select: selectSpy,
+            then: (resolve: any) => Promise.resolve(mockMemberDoc).then(resolve),
+          }),
         }),
       }),
     } as any);
-    jest.spyOn(Member, "populate").mockResolvedValue(mockMemberDoc);
 
     const req: any = {
       user: { _id: uid.toString(), role: "member" },

@@ -18,6 +18,7 @@ import { normalizePhoneNumber } from "../../utils/phone";
 import { normalizeOpenGymPackageFields } from "../../utils/open-gym-package";
 import { Types } from "mongoose";
 import { getPackageDeletionImpact, cleanUpDeprecatedPackages } from "../../services/package-deletion-guard";
+import { invalidateMemberPackageCache } from "../../cache/response-cache";
 import logger from "../../config/logger";
 import {
   isSameCairoDay,
@@ -463,6 +464,7 @@ export const subMemberToPackage = asyncHandler(async function (
     previousSessionDates,
     typeof soldBy === "string" && soldBy ? soldBy : null,
   );
+  invalidateMemberPackageCache(uid);
   new SuccessResponse("Package Added!").send(res);
 });
 
@@ -474,6 +476,7 @@ export const unsubMemberFromPackage = asyncHandler(async function (
   if (!uid || !pkgId || !pkgStartDate)
     throw new BadRequestError("INVALID_REQUEST_BODY", "Missing data!");
   await SubscriptionsService.unsubscribeFromPackage(uid, pkgId, pkgStartDate);
+  invalidateMemberPackageCache(uid);
   new SuccessResponse("Package Deleted!").send(res);
 });
 

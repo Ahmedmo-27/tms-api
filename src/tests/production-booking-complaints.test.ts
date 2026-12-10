@@ -151,7 +151,9 @@ describe("Production Booking & Auth Complaints Regression Suite (50 & Fab Audit)
 
       jest.spyOn(Member, "findOne").mockReturnValue({
         populate: jest.fn().mockReturnValue({
-          populate: jest.fn().mockResolvedValue(mockMemberDoc),
+          populate: jest.fn().mockReturnValue({
+            populate: jest.fn().mockResolvedValue(mockMemberDoc),
+          }),
         }),
       } as any);
       jest.spyOn(Member, "populate").mockResolvedValue(mockMemberDoc as any);
@@ -191,7 +193,9 @@ describe("Production Booking & Auth Complaints Regression Suite (50 & Fab Audit)
 
       jest.spyOn(Member, "findOne").mockReturnValue({
         populate: jest.fn().mockReturnValue({
-          populate: jest.fn().mockResolvedValue(null),
+          populate: jest.fn().mockReturnValue({
+            populate: jest.fn().mockResolvedValue(null),
+          }),
         }),
       } as any);
 
