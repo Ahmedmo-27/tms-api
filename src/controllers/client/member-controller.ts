@@ -35,10 +35,14 @@ export const getMemberProfile: RequestHandler = asyncHandler(async function (
   // be populated in a second pass after the status sync, which added two
   // sequential database round trips to every profile call (the mobile app
   // waits on this endpoint before it opens the Check In scanner).
-  let member = await Member.findOne({ uid: _id })
+  const memberQuery: any = Member.findOne({ uid: _id })
     .populate({ path: "uid", select: "-password -tokens -resetCode -fcmTokens" })
     .populate({ path: "packages.pkgId" })
     .populate(PROFILE_BOOKINGS_POPULATE);
+  if (typeof memberQuery?.select === "function") {
+    memberQuery.select("-packages.adjustmentHistory");
+  }
+  let member = await memberQuery;
 
   const hasActivePackages =
     member &&
@@ -104,7 +108,7 @@ export const getMemberProfile: RequestHandler = asyncHandler(async function (
   }
 
   member.bookings = member.bookings.filter(
-    (b) => b.scid && typeof b.scid === "object" && b.scid._id
+    (b: any) => b.scid && typeof b.scid === "object" && b.scid._id
   );
 
   const includeAll = req.query.includeAll === "true" || req.query.all === "true";
@@ -115,6 +119,15 @@ export const getMemberProfile: RequestHandler = asyncHandler(async function (
   );
   member.packages = PackageStatusService.sortPackagesForClient(clientPackages);
   const memberObj: any = member.toObject ? member.toObject() : { ...member };
+  if (Array.isArray(memberObj.packages)) {
+    memberObj.packages = memberObj.packages.map((pkg: any) => {
+      if (!pkg || typeof pkg !== "object" || !("adjustmentHistory" in pkg)) {
+        return pkg;
+      }
+      const { adjustmentHistory: _omitted, ...rest } = pkg;
+      return rest;
+    });
+  }
   memberObj.isMember = isMember;
   memberObj.role = isMember ? "member" : "user";
   memberObj.pendingApproval = !isMember;
