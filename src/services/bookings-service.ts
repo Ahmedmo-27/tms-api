@@ -609,9 +609,21 @@ export class BookingsService {
         "CLASS_NOT_FOUND",
         SCAN_ERROR_MESSAGES.CLASS_NOT_FOUND,
       );
-    const member = await Member.findOne({ uid }).populate({ path: "uid" });
+    const memberQuery: any = Member.findOne({ uid }).populate({
+      path: "uid",
+      select: "name",
+    });
+    if (typeof memberQuery?.select === "function") {
+      memberQuery.select("uid");
+    }
+    if (typeof memberQuery?.lean === "function") {
+      memberQuery.lean();
+    }
+    const [member, scheduledClass] = await Promise.all([
+      memberQuery,
+      ScheduledClass.findById(scid),
+    ]);
     const memberName = member ? (member.uid as any).name : "Guest";
-    const scheduledClass = await ScheduledClass.findById(scid);
     if (!scheduledClass)
       throw new NotFoundError(
         "CLASS_NOT_FOUND",
@@ -734,7 +746,25 @@ export class BookingsService {
     io: Server,
     locationId?: string,
   ) {
-    const member = await Member.findOne({ uid }).populate({ path: "uid" });
+    const memberQuery: any = Member.findOne({ uid }).populate({
+      path: "uid",
+      select: "name",
+    });
+    if (typeof memberQuery?.select === "function") {
+      memberQuery.select("uid packages.pkgId");
+    }
+    if (typeof memberQuery?.lean === "function") {
+      memberQuery.lean();
+    }
+    const pkgQuery: any = Package.find({ category: "PERSONAL_TRAINING" });
+    if (typeof pkgQuery?.select === "function") {
+      pkgQuery.select("_id name coachId");
+    }
+    if (typeof pkgQuery?.lean === "function") {
+      pkgQuery.lean();
+    }
+
+    const [member, pkgs] = await Promise.all([memberQuery, pkgQuery]);
     if (!member)
       throw new NotFoundError("MEMBER_NOT_FOUND", "Member not found");
 
@@ -748,14 +778,13 @@ export class BookingsService {
       );
     }
 
-    const pkgs = await Package.find({
-      category: "PERSONAL_TRAINING",
-    });
-    const pkgIds = pkgs.map((p) => p._id.toString());
+    const pkgIds = pkgs.map((p: any) => p._id.toString());
     if (!pkgIds.length) {
       throw new NotFoundError("PACKAGE_NOT_FOUND", "Pt Package not found");
     }
-    const pkgById = new Map(pkgs.map((p) => [p._id.toString(), p]));
+    const pkgById = new Map<string, any>(
+      pkgs.map((p: any) => [p._id.toString(), p]),
+    );
     const pkgName = "Personal Training";
     let fallbackCoachId: string | undefined;
     if (member.packages?.length) {
@@ -942,7 +971,20 @@ export class BookingsService {
     locationId?: string,
     options?: { legacyPayload?: string },
   ) {
-    const member = await Member.findOne({ uid }).populate({ path: "uid" });
+    const memberQuery: any = Member.findOne({ uid }).populate({
+      path: "uid",
+      select: "name",
+    });
+    if (typeof memberQuery?.select === "function") {
+      memberQuery.select("uid");
+    }
+    if (typeof memberQuery?.lean === "function") {
+      memberQuery.lean();
+    }
+    const [member, pkgIds] = await Promise.all([
+      memberQuery,
+      Package.getSpaceWalkPackageIds(),
+    ]);
     if (!member)
       throw new NotFoundError(
         "MEMBER_NOT_FOUND",
@@ -959,7 +1001,6 @@ export class BookingsService {
       );
     }
 
-    const pkgIds = await Package.getSpaceWalkPackageIds();
     if (!pkgIds.length)
       throw new NotFoundError(
         "PACKAGE_NOT_FOUND",

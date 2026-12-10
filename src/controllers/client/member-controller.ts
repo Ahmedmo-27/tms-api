@@ -17,9 +17,13 @@ export const getMemberProfile: RequestHandler = asyncHandler(async function (
   const authReq = req as AuthRequest;
   const _id = authReq.user._id;
 
-  let member = await Member.findOne({ uid: _id })
+  const memberQuery: any = Member.findOne({ uid: _id })
     .populate({ path: "uid", select: "-password -tokens -resetCode -fcmTokens" })
     .populate({ path: "packages.pkgId" });
+  if (typeof memberQuery?.select === "function") {
+    memberQuery.select("-packages.adjustmentHistory");
+  }
+  let member = await memberQuery;
 
   const hasActivePackages =
     member &&
@@ -96,7 +100,7 @@ export const getMemberProfile: RequestHandler = asyncHandler(async function (
   });
 
   member.bookings = member.bookings.filter(
-    (b) => b.scid && typeof b.scid === "object" && b.scid._id
+    (b: any) => b.scid && typeof b.scid === "object" && b.scid._id
   );
 
   const includeAll = req.query.includeAll === "true" || req.query.all === "true";
@@ -107,6 +111,15 @@ export const getMemberProfile: RequestHandler = asyncHandler(async function (
   );
   member.packages = PackageStatusService.sortPackagesForClient(clientPackages);
   const memberObj: any = member.toObject ? member.toObject() : { ...member };
+  if (Array.isArray(memberObj.packages)) {
+    memberObj.packages = memberObj.packages.map((pkg: any) => {
+      if (!pkg || typeof pkg !== "object" || !("adjustmentHistory" in pkg)) {
+        return pkg;
+      }
+      const { adjustmentHistory: _omitted, ...rest } = pkg;
+      return rest;
+    });
+  }
   memberObj.isMember = isMember;
   memberObj.role = isMember ? "member" : "user";
   memberObj.pendingApproval = !isMember;

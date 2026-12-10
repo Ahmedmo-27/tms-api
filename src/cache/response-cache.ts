@@ -182,6 +182,13 @@ export function invalidateMemberReadCache(userId: unknown): void {
   invalidateTags([CacheTags.schedule, memberTag(userId)]);
 }
 
+/** Schedule, daily attendance, and member read caches after a check-in or scan. */
+export function invalidateScanReadCache(userId?: unknown): void {
+  const tags: string[] = [CacheTags.schedule, CacheTags.attendance];
+  if (userId != null) tags.push(memberTag(userId));
+  invalidateTags(tags);
+}
+
 /** Member profile, owned packages, and freeze requests after a package write. */
 export function invalidateMemberPackageCache(userId: unknown): void {
   invalidateTags([memberTag(userId)]);

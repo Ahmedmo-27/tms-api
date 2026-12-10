@@ -15,11 +15,14 @@ import {
   UPDATE_REMINDER_MESSAGE,
   withUpdateReminder,
 } from "../../middlewares/appVersion.middleware";
-import { invalidateMemberReadCache } from "../../cache/response-cache";
+import {
+  invalidateMemberReadCache,
+  invalidateScanReadCache,
+} from "../../cache/response-cache";
 
 function sendAttendanceSuccess(req: Request, res: Response): void {
   const authReq = req as AuthRequest;
-  if (authReq.user?._id) invalidateMemberReadCache(authReq.user._id);
+  if (authReq.user?._id) invalidateScanReadCache(authReq.user._id);
   const versionReq = req as AppVersionRequest;
   if (versionReq.isOutdatedMobileApp) {
     res.status(200).json({
@@ -150,8 +153,14 @@ export const attendClass = asyncHandler(async function (
   const payload = parseScanPayload(attendanceId);
 
   const runScan = async (record: () => Promise<void>) => {
-    await BookingsService.runMemberScan(_id, payload, io, record);
-    sendAttendanceSuccess(req, res);
+    try {
+      await BookingsService.runMemberScan(_id, payload, io, record);
+      sendAttendanceSuccess(req, res);
+    } catch (err) {
+      // Failed scans can still record a FAILED row and emit FAILED-SCAN.
+      invalidateScanReadCache(_id);
+      throw err;
+    }
   };
 
   if (payload.type === "pt") {

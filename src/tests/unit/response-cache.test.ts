@@ -9,7 +9,9 @@ import {
   cacheSet,
   clearResponseCache,
   invalidateMemberReadCache,
+  invalidateScanReadCache,
   invalidateTags,
+  memberTag,
   responseCacheSize,
 } from "../../cache/response-cache";
 import {
@@ -304,5 +306,29 @@ describe("GET response caching", () => {
     expect(current.body.version).toBe("1.0.12");
     expect(oldAgain.headers["x-cache"]).toBe("HIT");
     expect(oldAgain.body.version).toBe("1.0.9");
+  });
+
+  it("invalidateScanReadCache drops schedule, attendance, and only the target member cache", () => {
+    const req = (path: string, id: string, role = "member") =>
+      ({ baseUrl: "", path, query: {}, user: { _id: id, role } }) as unknown as Request;
+    const schedule = buildCacheKey(req("/admin/schedule", "admin-1", "management"), "user")!;
+    const attendance = buildCacheKey(req("/admin/daily-attendance", "admin-1", "management"), "user")!;
+    const coachScans = buildCacheKey(req("/api/coach/scans", "coach-1", "coach"), "user")!;
+    const targetProfile = buildCacheKey(req("/member/profile", "member-1"), "user")!;
+    const otherProfile = buildCacheKey(req("/member/profile", "member-2"), "user")!;
+
+    cacheSet(schedule, { ok: true }, 20_000, [CacheTags.schedule]);
+    cacheSet(attendance, { ok: true }, 15_000, [CacheTags.attendance]);
+    cacheSet(coachScans, { ok: true }, 15_000, [CacheTags.attendance]);
+    cacheSet(targetProfile, { id: "member-1" }, 60_000, [memberTag("member-1")]);
+    cacheSet(otherProfile, { id: "member-2" }, 60_000, [memberTag("member-2")]);
+
+    invalidateScanReadCache("member-1");
+
+    expect(cacheGet(schedule)).toBeUndefined();
+    expect(cacheGet(attendance)).toBeUndefined();
+    expect(cacheGet(coachScans)).toBeUndefined();
+    expect(cacheGet(targetProfile)).toBeUndefined();
+    expect(cacheGet(otherProfile)).toEqual({ id: "member-2" });
   });
 });
