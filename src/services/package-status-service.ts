@@ -101,6 +101,26 @@ export function resolvePackageStatus(
   return "ACTIVE";
 }
 
+/**
+ * True when PackageStatusService would change this package: an elapsed freeze
+ * to lift, or a stored status that differs from the resolved one. Mirrors the
+ * checks in syncAllPackageStatuses' loop without mutating the package.
+ */
+export function packageNeedsSync(
+  pkg: Parameters<typeof resolvePackageStatus>[0],
+  now: Date,
+  category?: string
+): boolean {
+  if (
+    (pkg.status === "FROZEN" || pkg.freezeInfo?.isFrozen) &&
+    pkg.freezeInfo?.freezeEndDate &&
+    now >= new Date(pkg.freezeInfo.freezeEndDate)
+  ) {
+    return true;
+  }
+  return pkg.status !== resolvePackageStatus(pkg, now, category);
+}
+
 export class PackageStatusService {
   /**
    * Synchronizes and mutates in-memory package statuses on a Member document.
@@ -168,7 +188,7 @@ export class PackageStatusService {
       // Find members with packages that might need status updates.
       // Day-inclusive expiry: only end days strictly before today are expired.
       const todayCairoStart = activeEndDateBound(now);
-      const members = await Member.find({
+      const candidateQuery = {
         $or: [
           {
             "packages.status": "ACTIVE",
@@ -197,7 +217,25 @@ export class PackageStatusService {
             "packages.freezeInfo.freezeEndDate": { $lte: now },
           },
         ],
-      });
+      };
+
+      // Each condition above can match on two different packages of the same
+      // member, so this query returns far more members than need a change.
+      // Check them with only their packages loaded (the loop below reads
+      // nothing else), then load the full document just for those that do.
+      const candidates = await Member.find(candidateQuery).select("packages");
+      const idsToSync = candidates
+        .filter((member) =>
+          (member.packages ?? []).some((pkg) =>
+            packageNeedsSync(pkg, now, categoryByPkgId.get(pkg.pkgId?.toString()))
+          )
+        )
+        .map((member) => member._id);
+
+      const members =
+        idsToSync.length > 0
+          ? await Member.find({ _id: { $in: idsToSync } })
+          : [];
 
       for (const member of members) {
         let memberUpdated = false;

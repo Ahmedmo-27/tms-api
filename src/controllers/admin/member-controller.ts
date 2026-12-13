@@ -161,6 +161,78 @@ export const addMember = asyncHandler(async function (
   new SuccessResponse("Member Added!", member).send(res);
 });
 
+type MemberListPackage = {
+  pkgId?: { openGymInvitations?: number | null } | null;
+  adjustmentHistory?: unknown;
+  attendance?: unknown;
+  openGymInvitations?: unknown[];
+  invitationsTotal?: number;
+  invitationsLeft?: number;
+};
+
+/**
+ * GET /admin/member?view=list — the Our Members table. Same filter, order,
+ * paging, total and package statuses as the full view, but without the class,
+ * booking and attendance history the table never shows, so each row costs one
+ * document instead of hundreds.
+ */
+async function sendMemberListRows(
+  res: Response,
+  memberQuery: Record<string, unknown>,
+  limitNumber: number,
+  skip: number
+): Promise<void> {
+  const [found, total] = await Promise.all([
+    Member.find(memberQuery)
+      .select("-bookings -attendance -ptAttendance")
+      .populate({ path: "uid", select: "-password -tokens -resetCode -fcmTokens" })
+      .populate({ path: "salesRep", select: "_id name role" })
+      .populate({ path: "salesRepAssignedBy", select: "_id name" })
+      .populate({ path: "soldBy", select: "_id name role" })
+      .populate({ path: "soldByAssignedBy", select: "_id name" })
+      .populate({ path: "packages.pkgId" })
+      .populate({ path: "packages.soldBy", select: "_id name role" })
+      .sort({ createdAt: -1 })
+      .limit(limitNumber)
+      .skip(skip),
+    Member.countDocuments(memberQuery),
+  ]);
+
+  const members = found
+    .filter((member) => member && member.uid != null)
+    .map((member) => {
+      if (PackageStatusService.syncMemberPackageStatuses(member)) {
+        // This copy was loaded without its history arrays, so persist the
+        // status fix on the full document, loaded the way the full view loads it.
+        Member.findById(member._id)
+          .populate({ path: "packages.pkgId" })
+          .then((full) => {
+            if (full && PackageStatusService.syncMemberPackageStatuses(full)) {
+              return full.save();
+            }
+            return undefined;
+          })
+          .catch(() => {
+            // Background save; the response does not wait for it.
+          });
+      }
+
+      const m = member.toObject() as { packages?: MemberListPackage[] };
+      for (const p of Array.isArray(m.packages) ? m.packages : []) {
+        if (!Array.isArray(p.adjustmentHistory)) p.adjustmentHistory = [];
+        if (!Array.isArray(p.attendance)) p.attendance = [];
+        p.invitationsTotal = resolveOpenGymInvitations(p.pkgId);
+        p.invitationsLeft = Math.max(
+          0,
+          p.invitationsTotal - (p.openGymInvitations?.length ?? 0)
+        );
+      }
+      return m;
+    });
+
+  new SuccessResponse("Members Found!", { members, total }).send(res);
+}
+
 export const getMember = asyncHandler(async function (
   req: Request,
   res: Response
@@ -225,6 +297,11 @@ export const getMember = asyncHandler(async function (
         pkgEndDate: { $gte: activeEndDateBound() },
       },
     };
+  }
+
+  if (req.query.view === "list") {
+    await sendMemberListRows(res, memberQuery, limitNumber, skip);
+    return;
   }
 
   let [members, total] = await Promise.all([

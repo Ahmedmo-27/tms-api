@@ -112,10 +112,11 @@ const findSpamBoxName = (boxes: any, prefix = ""): string | null => {
   return null;
 };
 
-export const syncEmails = async () => {
+/** Runs one IMAP sync. Resolves true when it finished without error. */
+const runSync = async (): Promise<boolean> => {
   if (!process.env.MAIL_USER || !process.env.MAIL_APP_PASSWORD) {
     logger.warn("Skipping IMAP sync: MAIL_USER or MAIL_APP_PASSWORD not set");
-    return;
+    return false;
   }
 
   const config = {
@@ -261,7 +262,59 @@ export const syncEmails = async () => {
 
     connection.end();
     logger.info(`IMAP Email sync completed. Processed ${totalProcessed} recent messages across scanned mailboxes.`);
+    return true;
   } catch (error) {
     logger.error("Failed to sync IMAP emails:", error);
+    return false;
   }
+};
+
+/**
+ * A sync still running after this long is treated as hung: the next call
+ * starts a fresh one instead of waiting on it, as every call did before
+ * syncs were shared.
+ */
+export const SYNC_STALE_AFTER_MS = 5 * 60 * 1000;
+
+/** The dashboard's periodic sync is skipped if a sync succeeded this recently. */
+export const AUTO_SYNC_FRESH_MS = 30 * 1000;
+
+let inFlight: { promise: Promise<void>; startedAt: number } | null = null;
+let lastSuccessAt = 0;
+
+/**
+ * Syncs the mailbox. A call made while a sync is already running waits for
+ * that sync instead of starting a second, overlapping download.
+ */
+export const syncEmails = (): Promise<void> => {
+  if (inFlight && Date.now() - inFlight.startedAt < SYNC_STALE_AFTER_MS) {
+    return inFlight.promise;
+  }
+  const entry: { promise: Promise<void>; startedAt: number } = {
+    startedAt: Date.now(),
+    promise: Promise.resolve(),
+  };
+  entry.promise = runSync().then((ok) => {
+    if (ok) lastSuccessAt = Date.now();
+    if (inFlight === entry) inFlight = null;
+  });
+  inFlight = entry;
+  return entry.promise;
+};
+
+/**
+ * Same as syncEmails, but does nothing when a sync succeeded in the last
+ * AUTO_SYNC_FRESH_MS. For background polling, where every open inbox asks.
+ */
+export const syncEmailsIfStale = (): Promise<void> => {
+  if (!inFlight && Date.now() - lastSuccessAt < AUTO_SYNC_FRESH_MS) {
+    return Promise.resolve();
+  }
+  return syncEmails();
+};
+
+/** Test hook: forget any running or recent sync. */
+export const resetSyncStateForTests = (): void => {
+  inFlight = null;
+  lastSuccessAt = 0;
 };

@@ -5,7 +5,7 @@ import Member from "../../models/member";
 import User from "../../models/user";
 import logger from "../../config/logger";
 import { sendTransactionalEmailBatch } from "../../services/brevo-mail-service";
-import { syncEmails } from "../../services/imap-service";
+import { syncEmails, syncEmailsIfStale } from "../../services/imap-service";
 import asyncHandler from "../../utils/asyncHandler";
 import { SuccessResponse } from "../../core/ApiResponse";
 import { BadRequestError, InternalError, NotFoundError } from "../../core/ApiError";
@@ -291,7 +291,13 @@ export const getMailProfile = asyncHandler(async (req: Request, res: Response) =
 });
 
 export const triggerSync = asyncHandler(async (req: Request, res: Response) => {
-  await syncEmails();
+  // The inbox page asks every 40 s while open (auto: true); a recent sync is
+  // fresh enough for that. A click on Sync always fetches.
+  if (req.body?.auto === true) {
+    await syncEmailsIfStale();
+  } else {
+    await syncEmails();
+  }
   const user = (req as any).user;
   const filter = getInboxFilter(user);
 
