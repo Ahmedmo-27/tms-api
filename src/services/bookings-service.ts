@@ -969,7 +969,8 @@ export class BookingsService {
     uid: string,
     io: Server,
     locationId?: string,
-    options?: { legacyPayload?: string },
+    // at: when the member actually came in (card taps settled later).
+    options?: { legacyPayload?: string; at?: Date },
   ) {
     const memberQuery: any = Member.findOne({ uid }).populate({
       path: "uid",
@@ -1091,6 +1092,7 @@ export class BookingsService {
             "SUCCESS",
             io,
             locationId,
+            options?.at,
           );
           io.emit("SUCCESS-SCAN", {
             code: "OPEN_GYM_CLASS_ATTENDED",
@@ -1119,7 +1121,7 @@ export class BookingsService {
             "SUCCESS",
             io,
             locationId,
-            undefined,
+            options?.at,
             pid,
           );
         }

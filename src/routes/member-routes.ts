@@ -33,7 +33,10 @@ import {
   removeFcmToken,
 } from "../controllers/admin/notifications-controller";
 import { checkMobileAppVersion } from "../middlewares/appVersion.middleware";
-import { mobileMemberPackagePacing } from "../middlewares/mobileMemberPacing";
+import {
+  getMyPendingCheckIn,
+  chooseMyCheckIn,
+} from "../controllers/client/checkin-controller";import { mobileMemberPackagePacing } from "../middlewares/mobileMemberPacing";
 import { cacheResponse } from "../middlewares/cacheResponse";
 import {
   CacheTags,
@@ -130,6 +133,20 @@ memberRoutes.post(
   authenticateUser,
   authorizeUser([...memberOrPending]),
   attendClass
+);
+
+// Card check-in: answering "what are you attending today?"
+memberRoutes.get(
+  "/checkin/pending",
+  authenticateUser,
+  authorizeUser([...memberOrPending]),
+  getMyPendingCheckIn
+);
+memberRoutes.post(
+  "/checkin/:entryId/choose",
+  authenticateUser,
+  authorizeUser([...memberOrPending]),
+  chooseMyCheckIn
 );
 
 // Package Routes

@@ -11,7 +11,7 @@ import { syncEmails } from "./services/imap-service";
 import { PackageStatusService } from "./services/package-status-service";
 import { MissedSessionService } from "./services/missed-session-service";
 import { WaitlistService } from "./services/waitlist-service";
-import { CORS_ORIGINS } from "./config/corsOrigins";
+import { CardCheckInService } from "./services/card-checkin-service";import { CORS_ORIGINS } from "./config/corsOrigins";
 import User from "./models/user";
 import Member from "./models/member";
 import Coach from "./models/coach";
@@ -245,6 +245,17 @@ const startServer = async () => {
         "Missed session notifications disabled (running in development/testing environment)"
       );
     }
+
+    // Card taps the member didn't answer within 30 minutes go to the desk;
+    // entrance taps with no class door tap by the class window's end are settled.
+    setInterval(() => {
+      CardCheckInService.markUnanswered(io as any).catch((err) =>
+        logger.error("Marking unanswered card check-ins failed", err)
+      );
+      CardCheckInService.settlePendingEntrances(io as any).catch((err) =>
+        logger.error("Settling pending entrance taps failed", err)
+      );
+    }, 60 * 1000);
 
     WaitlistService.expireReservations().catch((err) =>
       logger.error("Initial waitlist reservation expiration failed", err)

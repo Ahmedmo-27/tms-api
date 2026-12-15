@@ -1,14 +1,31 @@
 import { Request, Response } from "express";
-import Location from "../../models/location";
+import Location, { CHECK_IN_MODES, CheckInMode } from "../../models/location";
 import { BadRequestError, NotFoundError } from "../../core/ApiError";
 import { SuccessResponse } from "../../core/ApiResponse";
 import asyncHandler from "../../utils/asyncHandler";
 import { getAssignedBranchLocationId, resolveLocationFilter } from "../../utils/location-scope";
 
+function parseCheckInMode(value: unknown): CheckInMode | undefined {
+  if (value === undefined || value === null || value === "") return undefined;
+  if (!CHECK_IN_MODES.includes(value as CheckInMode)) {
+    throw new BadRequestError(
+      "INVALID_CHECK_IN_MODE",
+      `checkInMode must be one of ${CHECK_IN_MODES.join(", ")}`,
+    );
+  }
+  return value as CheckInMode;
+}
+
 export const addLocation = asyncHandler(
   async (req: Request, res: Response): Promise<void> => {
     const { branchName, location, locationUrl } = req.body;
-    const loc = new Location({ branchName, location, locationUrl });
+    const checkInMode = parseCheckInMode(req.body.checkInMode);
+    const loc = new Location({
+      branchName,
+      location,
+      locationUrl,
+      ...(checkInMode ? { checkInMode } : {}),
+    });
     await loc.save();
     new SuccessResponse("Location Added!", loc).send(res);
   }
@@ -34,7 +51,17 @@ export const updateLocation = asyncHandler(
   async (req: Request, res: Response): Promise<void> => {
     const { id } = req.params;
     const { branchName, location, locationUrl } = req.body;
-    const loc = await Location.findByIdAndUpdate(id, { branchName, location, locationUrl }, { new: true });
+    const checkInMode = parseCheckInMode(req.body.checkInMode);
+    const loc = await Location.findByIdAndUpdate(
+      id,
+      {
+        branchName,
+        location,
+        locationUrl,
+        ...(checkInMode ? { checkInMode } : {}),
+      },
+      { new: true },
+    );
     if (!loc) throw new NotFoundError("LOCATION_NOT_FOUND", "Location not found", { id });
     new SuccessResponse("Location Updated!", loc).send(res);
   }
