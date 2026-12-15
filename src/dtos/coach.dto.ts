@@ -91,7 +91,9 @@ export interface ScheduleSessionDto {
   coachName?: string;
   coachNames?: string;
   allCoachNames?: string;
+  /** First entry of shadowCoaches, for dashboards that predate multi-assignment. */
   shadowCoach?: ShadowCoachRefDto | null;
+  shadowCoaches?: ShadowCoachRefDto[];
   clients: CalendarClientDto[];
 }
 
@@ -163,7 +165,9 @@ export interface TodaySessionSummaryDto {
   coachName?: string;
   coachNames?: string;
   allCoachNames?: string;
+  /** First entry of shadowCoaches, for dashboards that predate multi-assignment. */
   shadowCoach?: ShadowCoachRefDto | null;
+  shadowCoaches?: ShadowCoachRefDto[];
 }
 
 export interface TodayPtAlertDto {

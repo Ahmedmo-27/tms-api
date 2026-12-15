@@ -7,6 +7,7 @@ import asyncHandler from "../../utils/asyncHandler";
 
 import { BookingsService } from "../../services/bookings-service";
 import { SchedulerService } from "../../services/scheduler-service";
+import { CardCheckInService } from "../../services/card-checkin-service";
 import ScheduledClass from "../../models/scheduledClass";
 import { parseScanPayload } from "../../utils/scan-payload";
 import { getInvalidQrCodeMessage } from "../../utils/error-messages";
@@ -151,6 +152,8 @@ export const attendClass = asyncHandler(async function (
   const attendanceId = req.params.attendanceId;
   const io = req.app.get("io");
   const payload = parseScanPayload(attendanceId);
+  // Branches on access cards check members in at the desk instead.
+  await CardCheckInService.assertQrScanAllowed(payload);
 
   const runScan = async (record: () => Promise<void>) => {
     try {

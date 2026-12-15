@@ -31,6 +31,7 @@ export interface IAttendanceConfirmation {
 }
 
 export interface IShadowCoachAttendance {
+  shadowCoachId?: Types.ObjectId;
   confirmed: boolean;
   confirmedAt?: Date;
   confirmedByCoachId?: Types.ObjectId;
@@ -47,9 +48,11 @@ export interface IScheduledClass extends Document {
   bookedMembers: IMemberBooking[];
   coachId: Types.ObjectId[];
   coachName?: string;
-  shadowCoachId?: Types.ObjectId;
+  shadowCoachId?: Types.ObjectId[];
   shadowCoachName?: string;
+  /** Legacy: classes confirmed back when only one shadow coach was allowed. */
   shadowCoachAttendance?: IShadowCoachAttendance;
+  shadowCoachAttendances?: IShadowCoachAttendance[];
   scans: IMemberScan[];
   waitlistedMembers: IWaitlistedMember[];
   waitingList: string[];
@@ -203,9 +206,8 @@ const ScheduledClassSchema = new Schema<
     required: false,
   },
   shadowCoachId: {
-    type: Schema.Types.ObjectId,
-    ref: "Coach",
-    required: false,
+    type: [{ type: Schema.Types.ObjectId, ref: "Coach" }],
+    default: undefined,
   },
   shadowCoachName: {
     type: String,
@@ -217,6 +219,20 @@ const ScheduledClassSchema = new Schema<
     confirmedByCoachId: { type: Schema.Types.ObjectId, ref: "Coach" },
     confirmedByCoachName: { type: String },
     notes: { type: String },
+  },
+  shadowCoachAttendances: {
+    type: [
+      {
+        _id: false,
+        shadowCoachId: { type: Schema.Types.ObjectId, ref: "Coach", required: true },
+        confirmed: { type: Boolean, default: false },
+        confirmedAt: { type: Date },
+        confirmedByCoachId: { type: Schema.Types.ObjectId, ref: "Coach" },
+        confirmedByCoachName: { type: String },
+        notes: { type: String },
+      },
+    ],
+    default: undefined,
   },
   scans: [MemberScanSchema],
   waitingList: {
@@ -606,6 +622,12 @@ ScheduledClassSchema.method(
     }
   },
 );
+
+// Loading a class stored with a single shadow coach wraps it in an array and marks it
+// modified, which would make unrelated concurrent saves fail with a VersionError.
+ScheduledClassSchema.post("init", function () {
+  this.unmarkModified("shadowCoachId");
+});
 
 ScheduledClassSchema.index({ startTime: 1 });
 ScheduledClassSchema.index({ endTime: 1 });

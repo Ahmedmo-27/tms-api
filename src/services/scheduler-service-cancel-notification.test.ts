@@ -67,7 +67,7 @@ describe("SchedulerService.cancelClass notifications", () => {
     expect(NotificationsService.notifyUsers).toHaveBeenCalledWith(
       [userA.toString(), userB.toString()],
       "Class Cancelled",
-      "Your Pilates Flow class on Thu, Dec 3 at 6:30 PM has been cancelled.",
+      "Unfortunately your Pilates Flow on Thu, Dec 3 at 6:30 PM has been cancelled. See you very soon 🙏🏻",
       {
         type: "CLASS_CANCELLED",
         scid,

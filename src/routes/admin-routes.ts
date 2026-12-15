@@ -125,6 +125,15 @@ import {
   verifyPaymentsPin,
 } from "../controllers/admin/location-controller";
 import {
+  scanAccessCard,
+  listCardEntries,
+  resolveCardEntry,
+  cancelCardEntry,
+  listMemberAccessCards,
+  issueMemberAccessCard,
+  revokeAccessCard,
+} from "../controllers/admin/checkin-controller";
+import {
   getPayments,
   exportPaymentsWithNationalId,
   updatePayment,
@@ -460,6 +469,52 @@ adminRoutes.delete(
   authorizeUser(["management", "branch_admin"]),
   invalidateCache([CacheTags.attendance]),
   removeFailedScan
+);
+
+// Access-card check-in (branches with checkInMode ACCESS_CARD)
+adminRoutes.post(
+  "/checkin/scan",
+  authenticateUser,
+  authorizeUser(["management", "branch_admin"]),
+  invalidateCache([CacheTags.attendance, CacheTags.schedule]),
+  scanAccessCard
+);
+adminRoutes.get(
+  "/checkin/entries",
+  authenticateUser,
+  authorizeUser(["management", "branch_admin"]),
+  listCardEntries
+);
+adminRoutes.post(
+  "/checkin/entries/:id/resolve",
+  authenticateUser,
+  authorizeUser(["management", "branch_admin"]),
+  invalidateCache([CacheTags.attendance, CacheTags.schedule]),
+  resolveCardEntry
+);
+adminRoutes.post(
+  "/checkin/entries/:id/cancel",
+  authenticateUser,
+  authorizeUser(["management", "branch_admin"]),
+  cancelCardEntry
+);
+adminRoutes.get(
+  "/members/:uid/access-cards",
+  authenticateUser,
+  authorizeUser(["management", "branch_admin"]),
+  listMemberAccessCards
+);
+adminRoutes.post(
+  "/members/:uid/access-cards",
+  authenticateUser,
+  authorizeUser(["management", "branch_admin"]),
+  issueMemberAccessCard
+);
+adminRoutes.delete(
+  "/access-cards/:cardId",
+  authenticateUser,
+  authorizeUser(["management", "branch_admin"]),
+  revokeAccessCard
 );
 
 // Scans Monitor row corrections. :source is class | pt | open-gym, :parentId is

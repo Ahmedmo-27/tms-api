@@ -1062,34 +1062,8 @@ export class CoachService {
         coachName: sessionCoachName,
         coachNames: allCoachNames || sessionCoachName,
         allCoachNames,
-        shadowCoach: scheduledClass.shadowCoachId
-          ? (() => {
-              const scObj = scheduledClass.shadowCoachId as any;
-              const cat = isValidShadowCategory(scObj.shadowCategory)
-                ? scObj.shadowCategory
-                : DEFAULT_SHADOW_CATEGORY;
-              const phase = scObj.currentPhase || 1;
-              return {
-                id: (scObj._id || scObj).toString(),
-                name: scObj.coachName || scheduledClass.shadowCoachName || "",
-                currentPhase: phase,
-                phaseLabel: ShadowCoachService.getPhaseLabel(phase),
-                shadowCategory: cat,
-                shadowCategoryLabel: getShadowCategoryLabel(cat),
-                trackingMode: getTrackingModeForCategory(cat),
-              };
-            })()
-          : scheduledClass.shadowCoachName
-          ? {
-              id: "",
-              name: scheduledClass.shadowCoachName,
-              currentPhase: 1,
-              phaseLabel: ShadowCoachService.getPhaseLabel(1),
-              shadowCategory: DEFAULT_SHADOW_CATEGORY,
-              shadowCategoryLabel: getShadowCategoryLabel(DEFAULT_SHADOW_CATEGORY),
-              trackingMode: getTrackingModeForCategory(DEFAULT_SHADOW_CATEGORY),
-            }
-          : null,
+        shadowCoach: ShadowCoachService.getClassShadowCoachRefs(scheduledClass)[0] ?? null,
+        shadowCoaches: ShadowCoachService.getClassShadowCoachRefs(scheduledClass),
         clients
       };
 
@@ -1358,34 +1332,8 @@ export class CoachService {
         coachName:   sessionCoachName,
         coachNames:  allCoachNames || sessionCoachName,
         allCoachNames,
-        shadowCoach: sc.shadowCoachId
-          ? (() => {
-              const scObj = sc.shadowCoachId as any;
-              const cat = isValidShadowCategory(scObj.shadowCategory)
-                ? scObj.shadowCategory
-                : DEFAULT_SHADOW_CATEGORY;
-              const phase = scObj.currentPhase || 1;
-              return {
-                id: (scObj._id || scObj).toString(),
-                name: scObj.coachName || sc.shadowCoachName || "",
-                currentPhase: phase,
-                phaseLabel: ShadowCoachService.getPhaseLabel(phase),
-                shadowCategory: cat,
-                shadowCategoryLabel: getShadowCategoryLabel(cat),
-                trackingMode: getTrackingModeForCategory(cat),
-              };
-            })()
-          : sc.shadowCoachName
-          ? {
-              id: "",
-              name: sc.shadowCoachName,
-              currentPhase: 1,
-              phaseLabel: ShadowCoachService.getPhaseLabel(1),
-              shadowCategory: DEFAULT_SHADOW_CATEGORY,
-              shadowCategoryLabel: getShadowCategoryLabel(DEFAULT_SHADOW_CATEGORY),
-              trackingMode: getTrackingModeForCategory(DEFAULT_SHADOW_CATEGORY),
-            }
-          : null,
+        shadowCoach: ShadowCoachService.getClassShadowCoachRefs(sc)[0] ?? null,
+        shadowCoaches: ShadowCoachService.getClassShadowCoachRefs(sc),
         scans,
         attendanceConfirmation: sc.attendanceConfirmation?.confirmed
           ? {
@@ -1765,6 +1713,7 @@ export class CoachService {
         allCoachNames?: string;
         coaches?: { id: string; name: string }[];
         shadowCoach?: any;
+        shadowCoaches?: any[];
       },
       date: string,
     ): TodaySessionSummaryDto => ({
@@ -1781,6 +1730,7 @@ export class CoachService {
       allCoachNames: session.allCoachNames,
       coaches: session.coaches,
       shadowCoach: session.shadowCoach,
+      shadowCoaches: session.shadowCoaches,
     });
 
     const todaySessions = (schedule.days.find((d) => d.date === todayKey)?.sessions ?? []).map(

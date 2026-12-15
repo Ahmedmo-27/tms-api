@@ -64,6 +64,78 @@ export class ShadowCoachService {
     return `Phase ${phaseNumber}/3: ${this.getPhaseTitle(phaseNumber)}`;
   }
 
+  /** Classes saved before multi-assignment hold one id instead of an array, and lean reads return it raw. */
+  private static getClassShadowCoaches(cls: any): any[] {
+    const raw = cls?.shadowCoachId;
+    return (Array.isArray(raw) ? Array.from(raw) : [raw]).filter(Boolean);
+  }
+
+  static getClassShadowCoachIds(cls: any): string[] {
+    return this.getClassShadowCoaches(cls).map((c) => (c._id || c).toString());
+  }
+
+  /** Shadow coach refs for a class whose shadowCoachId is populated. */
+  static getClassShadowCoachRefs(cls: any) {
+    const coaches = this.getClassShadowCoaches(cls);
+    // Coach documents may be gone; the stored name is all that is left to show.
+    if (coaches.length === 0 && cls?.shadowCoachName) {
+      coaches.push({ _id: "", coachName: cls.shadowCoachName });
+    }
+    return coaches.map((c) => {
+      const shadowCategory = isValidShadowCategory(c.shadowCategory)
+        ? c.shadowCategory
+        : DEFAULT_SHADOW_CATEGORY;
+      const currentPhase = c.currentPhase || 1;
+      return {
+        id: (c._id ?? c).toString(),
+        name: c.coachName || "",
+        currentPhase,
+        phaseLabel: this.getPhaseLabel(currentPhase),
+        shadowCategory,
+        shadowCategoryLabel: getShadowCategoryLabel(shadowCategory),
+        trackingMode: getTrackingModeForCategory(shadowCategory),
+      };
+    });
+  }
+
+  /** The legacy single record is cleared as soon as assignments or attendance change, so it only ever means the sole coach. */
+  static getClassShadowAttendance(cls: any, coachIds: string[]) {
+    return (
+      cls.shadowCoachAttendances?.find((a: any) =>
+        coachIds.includes(a.shadowCoachId.toString())
+      ) ?? cls.shadowCoachAttendance
+    );
+  }
+
+  /** Picks which of the class's shadow coaches a request is about. */
+  static resolveClassShadowCoachId(cls: any, requestedId?: unknown): string {
+    const ids = this.getClassShadowCoachIds(cls);
+    if (ids.length === 0) {
+      throw new NotFoundError(
+        "NO_SHADOW_COACH",
+        "This class does not have an assigned shadow coach",
+        { scid: cls._id }
+      );
+    }
+    if (!requestedId) {
+      if (ids.length > 1) {
+        throw new BadRequestError(
+          "SHADOW_COACH_REQUIRED",
+          "This class has several shadow coaches; shadowCoachId is required"
+        );
+      }
+      return ids[0];
+    }
+    if (!ids.includes(String(requestedId))) {
+      throw new NotFoundError(
+        "SHADOW_COACH_NOT_ASSIGNED",
+        "This shadow coach is not assigned to this class",
+        { shadowCoachId: requestedId }
+      );
+    }
+    return String(requestedId);
+  }
+
   static async initializeProgress(
     coachId: Types.ObjectId | string,
     userId: Types.ObjectId | string,
@@ -153,22 +225,17 @@ export class ShadowCoachService {
       .lean();
 
     const coachIds = coaches.map((c) => c._id);
-    const [progressList, attendanceAgg, ptLogAgg] = await Promise.all([
+    const [progressList, confirmedClasses, ptLogAgg] = await Promise.all([
       ShadowCoachProgress.find({ coachId: { $in: coachIds } }).lean(),
-      ScheduledClass.aggregate([
-        {
-          $match: {
-            shadowCoachId: { $in: coachIds },
-            "shadowCoachAttendance.confirmed": true,
-          },
-        },
-        {
-          $group: {
-            _id: "$shadowCoachId",
-            count: { $sum: 1 },
-          },
-        },
-      ]),
+      ScheduledClass.find({
+        shadowCoachId: { $in: coachIds },
+        $or: [
+          { "shadowCoachAttendances.confirmed": true },
+          { "shadowCoachAttendance.confirmed": true },
+        ],
+      })
+        .select("shadowCoachId shadowCoachAttendances shadowCoachAttendance")
+        .lean(),
       PtShadowLog.aggregate([
         { $match: { shadowCoachId: { $in: coachIds } } },
         {
@@ -187,8 +254,12 @@ export class ShadowCoachService {
     }
 
     const attendanceMap = new Map<string, number>();
-    for (const row of attendanceAgg) {
-      if (row._id) attendanceMap.set(row._id.toString(), row.count || 0);
+    for (const cls of confirmedClasses) {
+      for (const id of this.getClassShadowCoachIds(cls)) {
+        if (this.getClassShadowAttendance(cls, [id])?.confirmed) {
+          attendanceMap.set(id, (attendanceMap.get(id) ?? 0) + 1);
+        }
+      }
     }
 
     const ptMap = new Map<string, { totalHours: number; totalSessions: number }>();
@@ -337,7 +408,10 @@ export class ShadowCoachService {
     if (trackingMode === "attendance") {
       const confirmedClasses = await ScheduledClass.find({
         shadowCoachId: coach._id,
-        "shadowCoachAttendance.confirmed": true,
+        $or: [
+          { shadowCoachAttendances: { $elemMatch: { shadowCoachId: coach._id, confirmed: true } } },
+          { "shadowCoachAttendance.confirmed": true },
+        ],
       })
         .sort({ startTime: -1 })
         .limit(100)
@@ -347,20 +421,23 @@ export class ShadowCoachService {
         .lean();
 
       attendedClassesCount = confirmedClasses.length;
-      attendedClasses = confirmedClasses.map((cls: any) => ({
-        scheduledClassId: cls._id.toString(),
-        classTitle: cls.cid?.title || cls.cid?.name || "Class Session",
-        category: cls.cid?.category || "",
-        startTime: cls.startTime,
-        endTime: cls.endTime,
-        location: cls.locationId?.branchName || cls.locationId?.name || "Main Branch",
-        leadCoaches: Array.isArray(cls.coachId)
-          ? cls.coachId.map((c: any) => c.coachName || "Coach").join(", ")
-          : cls.coachName || "Lead Coach",
-        confirmedAt: cls.shadowCoachAttendance?.confirmedAt,
-        confirmedByCoachName: cls.shadowCoachAttendance?.confirmedByCoachName,
-        notes: cls.shadowCoachAttendance?.notes,
-      }));
+      attendedClasses = confirmedClasses.map((cls: any) => {
+        const attendance = this.getClassShadowAttendance(cls, [coachId.toString()]);
+        return {
+          scheduledClassId: cls._id.toString(),
+          classTitle: cls.cid?.title || cls.cid?.name || "Class Session",
+          category: cls.cid?.category || "",
+          startTime: cls.startTime,
+          endTime: cls.endTime,
+          location: cls.locationId?.branchName || cls.locationId?.name || "Main Branch",
+          leadCoaches: Array.isArray(cls.coachId)
+            ? cls.coachId.map((c: any) => c.coachName || "Coach").join(", ")
+            : cls.coachName || "Lead Coach",
+          confirmedAt: attendance?.confirmedAt,
+          confirmedByCoachName: attendance?.confirmedByCoachName,
+          notes: attendance?.notes,
+        };
+      });
     }
 
     let totalPtHours: number | undefined;
@@ -668,7 +745,8 @@ export class ShadowCoachService {
     scheduledClassId: string | Types.ObjectId,
     attended: boolean,
     verifierCoach: { _id: Types.ObjectId; coachName?: string },
-    notes?: string
+    notes?: string,
+    requestedShadowCoachId?: string
   ) {
     const cls = await ScheduledClass.findById(scheduledClassId);
     if (!cls) {
@@ -676,15 +754,9 @@ export class ShadowCoachService {
         scheduledClassId,
       });
     }
-    if (!cls.shadowCoachId) {
-      throw new NotFoundError(
-        "NO_SHADOW_COACH",
-        "This class does not have an assigned shadow coach",
-        { scheduledClassId }
-      );
-    }
+    const shadowCoachId = this.resolveClassShadowCoachId(cls, requestedShadowCoachId);
 
-    const shadowCoach = await Coach.findById(cls.shadowCoachId);
+    const shadowCoach = await Coach.findById(shadowCoachId);
     const shadowCategory: ShadowCategory = isValidShadowCategory(shadowCoach?.shadowCategory)
       ? shadowCoach!.shadowCategory!
       : DEFAULT_SHADOW_CATEGORY;
@@ -695,16 +767,34 @@ export class ShadowCoachService {
       );
     }
 
-    cls.shadowCoachAttendance = {
+    const attendance = {
+      shadowCoachId: new Types.ObjectId(shadowCoachId),
       confirmed: Boolean(attended),
       confirmedAt: attended ? new Date() : undefined,
       confirmedByCoachId: attended ? verifierCoach._id : undefined,
       confirmedByCoachName: attended ? verifierCoach.coachName ?? "Lead Coach" : undefined,
-      notes: notes !== undefined ? notes : cls.shadowCoachAttendance?.notes,
+      notes:
+        notes !== undefined ? notes : this.getClassShadowAttendance(cls, [shadowCoachId])?.notes,
     };
-    await cls.save();
+    // Atomic so two leads confirming different shadow coaches cannot overwrite each other.
+    const updated = await ScheduledClass.updateOne(
+      { _id: cls._id, "shadowCoachAttendances.shadowCoachId": attendance.shadowCoachId },
+      {
+        $set: { "shadowCoachAttendances.$": attendance },
+        $unset: { shadowCoachAttendance: 1 },
+      }
+    );
+    if (updated.matchedCount === 0) {
+      await ScheduledClass.updateOne(
+        { _id: cls._id, "shadowCoachAttendances.shadowCoachId": { $ne: attendance.shadowCoachId } },
+        {
+          $push: { shadowCoachAttendances: attendance },
+          $unset: { shadowCoachAttendance: 1 },
+        }
+      );
+    }
 
-    return this.getProgress(cls.shadowCoachId);
+    return this.getProgress(shadowCoachId);
   }
 
   static async updateShadowCategory(
