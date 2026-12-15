@@ -223,7 +223,7 @@ async function main() {
   if (fcmTokens.length > 0) {
     console.log(`\nPush notification dispatched via Firebase Cloud Messaging:`);
     console.log(`   Title : Class Cancelled`);
-    console.log(`   Body  : Your ${actualClassDoc.title} class on ${dateStr} at ${timeStr} has been cancelled.`);
+    console.log(`   Body  : Unfortunately your ${actualClassDoc.title} on ${dateStr} at ${timeStr} has been cancelled. See you very soon 🙏🏻`);
   } else {
     console.log(`\nBackend cancellation logic succeeded (no FCM token on user to receive push).`);
   }
