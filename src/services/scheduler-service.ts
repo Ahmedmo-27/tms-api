@@ -7,7 +7,7 @@ import {
 } from "../core/ApiError";
 import Class from "../models/class";
 import Location from "../models/location";
-import Coach from "../models/coach";
+import Coach, { ICoach } from "../models/coach";
 import Schedule from "../models/schedule";
 import ScheduledClass from "../models/scheduledClass";
 import NonUserBooking from "../models/nonUserBookings";
@@ -25,7 +25,6 @@ import { ShadowCoachService } from "./shadow-coach-service";
 import {
   DEFAULT_SHADOW_CATEGORY,
   getShadowCategoryLabel,
-  getTrackingModeForCategory,
   isValidShadowCategory,
   normalizeClassCategoryToShadowCategory,
 } from "../utils/shadowCoachCategories";
@@ -44,6 +43,10 @@ const normalizeCoachIds = (
   if (typeof coachId === "object") return Object.values(coachId).map(String);
   return [String(coachId)];
 };
+
+const normalizeShadowCoachIds = (raw: string | string[] | null | undefined): string[] => [
+  ...new Set(normalizeCoachIds(raw ?? undefined).filter((id) => id && id !== "none")),
+];
 
 export class SchedulerService {
   private static toLocationObjectId(
@@ -160,33 +163,12 @@ export class SchedulerService {
       delete doc.shadowCoachId;
       delete doc.shadowCoachName;
       delete doc.shadowCoach;
+      delete doc.shadowCoachAttendance;
+      delete doc.shadowCoachAttendances;
     } else {
-      if (doc.shadowCoachId && typeof doc.shadowCoachId === "object") {
-        const sc = doc.shadowCoachId;
-        const phase = sc.currentPhase || 1;
-        const shadowCategory = isValidShadowCategory(sc.shadowCategory)
-          ? sc.shadowCategory
-          : DEFAULT_SHADOW_CATEGORY;
-        doc.shadowCoach = {
-          id: (sc._id || sc).toString(),
-          name: sc.coachName || doc.shadowCoachName || "",
-          currentPhase: phase,
-          phaseLabel: ShadowCoachService.getPhaseLabel(phase),
-          shadowCategory,
-          shadowCategoryLabel: getShadowCategoryLabel(shadowCategory),
-          trackingMode: getTrackingModeForCategory(shadowCategory),
-        };
-      } else if (doc.shadowCoachName) {
-        doc.shadowCoach = {
-          id: doc.shadowCoachId ? doc.shadowCoachId.toString() : "",
-          name: doc.shadowCoachName,
-          currentPhase: 1,
-          phaseLabel: ShadowCoachService.getPhaseLabel(1),
-          shadowCategory: DEFAULT_SHADOW_CATEGORY,
-          shadowCategoryLabel: getShadowCategoryLabel(DEFAULT_SHADOW_CATEGORY),
-          trackingMode: getTrackingModeForCategory(DEFAULT_SHADOW_CATEGORY),
-        };
-      }
+      doc.shadowCoaches = ShadowCoachService.getClassShadowCoachRefs(doc);
+      // First coach only, for dashboards that predate multi-assignment.
+      doc.shadowCoach = doc.shadowCoaches[0];
     }
 
     const sessionLocation = this.resolveSessionLocation(cls);
@@ -407,6 +389,35 @@ export class SchedulerService {
     );
   }
 
+  /** Validates requested shadow coaches; ones already on the class skip the category check. */
+  private static async resolveShadowCoaches(
+    ids: string[],
+    rawClassCategory?: string | null,
+    alreadyAssignedIds: string[] = [],
+  ) {
+    if (!ids.every((id) => Types.ObjectId.isValid(id)))
+      throw new BadRequestError("INVALID_SHADOW_COACH_ID", "Invalid shadow coach ID format");
+
+    const found = await Coach.find({ _id: { $in: ids } });
+    const classCategory = normalizeClassCategoryToShadowCategory(rawClassCategory);
+    return ids.map((id) => {
+      const coach = found.find((c) => String(c._id) === id);
+      if (!coach)
+        throw new NotFoundError("SHADOW_COACH_NOT_FOUND", "Shadow coach not found", { shadowCoachId: id });
+      const coachCategory = isValidShadowCategory(coach.shadowCategory)
+        ? coach.shadowCategory
+        : DEFAULT_SHADOW_CATEGORY;
+      if (classCategory && coachCategory !== classCategory && !alreadyAssignedIds.includes(id)) {
+        throw new BadRequestError(
+          "SHADOW_CATEGORY_MISMATCH",
+          `Shadow coach "${coach.coachName}" is classified as ${getShadowCategoryLabel(coachCategory)} and cannot be assigned to a ${getShadowCategoryLabel(classCategory)} class`,
+          { coachCategory, classCategory }
+        );
+      }
+      return coach;
+    });
+  }
+
   static async scheduleClass(
     cid: string,
     startTime: string,
@@ -414,7 +425,7 @@ export class SchedulerService {
     availableSlots: string,
     coachId: string | string[] | Record<string, string>,
     locationRaw?: string,
-    shadowCoachId?: string | null,
+    shadowCoachId?: string | string[] | null,
     creatorRole?: string,
   ): Promise<IScheduledClass> {
     const cls = await Class.findById(cid);
@@ -449,10 +460,8 @@ export class SchedulerService {
       endTime ||
       new Date(new Date(startTime).getTime() + defaultDurationMs).toISOString();
 
-    let resolvedShadowCoachId: Types.ObjectId | undefined;
-    let resolvedShadowCoachName: string | undefined;
-
-    if (shadowCoachId && shadowCoachId !== "none" && shadowCoachId !== "") {
+    const shadowCoachIds = normalizeShadowCoachIds(shadowCoachId);
+    if (shadowCoachIds.length > 0) {
       const allowedRoles = ["managing_coach", "management", "branch_admin"];
       if (!allowedRoles.includes(creatorRole || "")) {
         throw new ForbiddenError(
@@ -460,27 +469,8 @@ export class SchedulerService {
           "Only managing coaches and management staff can assign a shadow coach to a class"
         );
       }
-      if (!Types.ObjectId.isValid(shadowCoachId)) {
-        throw new BadRequestError("INVALID_SHADOW_COACH_ID", "Invalid shadow coach ID format");
-      }
-      const shadowCoach = await Coach.findById(shadowCoachId);
-      if (!shadowCoach) {
-        throw new NotFoundError("SHADOW_COACH_NOT_FOUND", "Shadow coach not found", { shadowCoachId });
-      }
-      const classCategory = normalizeClassCategoryToShadowCategory(cls.category);
-      const coachCategory = isValidShadowCategory(shadowCoach.shadowCategory)
-        ? shadowCoach.shadowCategory
-        : DEFAULT_SHADOW_CATEGORY;
-      if (classCategory && coachCategory !== classCategory) {
-        throw new BadRequestError(
-          "SHADOW_CATEGORY_MISMATCH",
-          `Shadow coach "${shadowCoach.coachName}" is classified as ${getShadowCategoryLabel(coachCategory)} and cannot be assigned to a ${getShadowCategoryLabel(classCategory)} class`,
-          { coachCategory, classCategory }
-        );
-      }
-      resolvedShadowCoachId = shadowCoach._id as Types.ObjectId;
-      resolvedShadowCoachName = shadowCoach.coachName;
     }
+    const shadowCoaches = await this.resolveShadowCoaches(shadowCoachIds, cls.category);
 
     const scheduledClass = new ScheduledClass({
       cid,
@@ -490,15 +480,15 @@ export class SchedulerService {
       endTime: resolvedEndTime,
       availableSlots,
       coachId: normalizeCoachIds(coachId).map((id) => new Types.ObjectId(id)),
-      ...(resolvedShadowCoachId && {
-        shadowCoachId: resolvedShadowCoachId,
-        shadowCoachName: resolvedShadowCoachName,
+      ...(shadowCoaches.length > 0 && {
+        shadowCoachId: shadowCoaches.map((c) => c._id),
+        shadowCoachName: shadowCoaches.map((c) => c.coachName).join(", "),
       }),
     });
     await scheduledClass.save();
     await Schedule.scheduleClass(scheduledClass._id as string);
-    if (resolvedShadowCoachId) {
-      await ShadowCoachService.notifyClassAssignment(resolvedShadowCoachId, scheduledClass);
+    for (const coach of shadowCoaches) {
+      await ShadowCoachService.notifyClassAssignment(coach._id as Types.ObjectId, scheduledClass);
     }
     return scheduledClass;
   }
@@ -633,8 +623,10 @@ export class SchedulerService {
     if (!isValidUpdate)
       throw new BadRequestError("INVALID_UPDATES", "Invalid updates");
 
-    let resolvedShadowCoachId: Types.ObjectId | null | undefined;
-    let resolvedShadowCoachName: string | null | undefined;
+    let shadowCoaches: ICoach[] = [];
+    let previousShadowCoachIds: string[] = [];
+    let previousStartTime: Date | undefined;
+    let legacyAttendance: IScheduledClass["shadowCoachAttendance"];
 
     if ("shadowCoachId" in updatedClass) {
       const allowedRoles = ["managing_coach", "management", "branch_admin"];
@@ -644,34 +636,15 @@ export class SchedulerService {
           "Only managing coaches and management staff can assign or modify a shadow coach on a class"
         );
       }
-      const rawScId = updatedClass.shadowCoachId;
-      if (rawScId && rawScId !== "none" && rawScId !== "") {
-        if (!Types.ObjectId.isValid(rawScId)) {
-          throw new BadRequestError("INVALID_SHADOW_COACH_ID", "Invalid shadow coach ID format");
-        }
-        const scDoc = await Coach.findById(rawScId);
-        if (!scDoc) {
-          throw new NotFoundError("SHADOW_COACH_NOT_FOUND", "Shadow coach not found", { shadowCoachId: rawScId });
-        }
-        const existingScheduled = await ScheduledClass.findById(scid).populate("cid", "category");
-        const rawClassCategory = (existingScheduled?.cid as any)?.category;
-        const classCategory = normalizeClassCategoryToShadowCategory(rawClassCategory);
-        const coachCategory = isValidShadowCategory(scDoc.shadowCategory)
-          ? scDoc.shadowCategory
-          : DEFAULT_SHADOW_CATEGORY;
-        if (classCategory && coachCategory !== classCategory) {
-          throw new BadRequestError(
-            "SHADOW_CATEGORY_MISMATCH",
-            `Shadow coach "${scDoc.coachName}" is classified as ${getShadowCategoryLabel(coachCategory)} and cannot be assigned to a ${getShadowCategoryLabel(classCategory)} class`,
-            { coachCategory, classCategory }
-          );
-        }
-        resolvedShadowCoachId = scDoc._id as Types.ObjectId;
-        resolvedShadowCoachName = scDoc.coachName;
-      } else {
-        resolvedShadowCoachId = null;
-        resolvedShadowCoachName = "";
-      }
+      const existing = await ScheduledClass.findById(scid).populate("cid", "category");
+      previousShadowCoachIds = ShadowCoachService.getClassShadowCoachIds(existing);
+      previousStartTime = existing?.startTime;
+      legacyAttendance = existing?.shadowCoachAttendance;
+      shadowCoaches = await this.resolveShadowCoaches(
+        normalizeShadowCoachIds(updatedClass.shadowCoachId),
+        (existing?.cid as any)?.category,
+        previousShadowCoachIds,
+      );
     }
 
     const {
@@ -759,8 +732,23 @@ export class SchedulerService {
             ),
           }),
           ...("shadowCoachId" in updatedClass && {
-            shadowCoachId: resolvedShadowCoachId,
-            shadowCoachName: resolvedShadowCoachName,
+            shadowCoachId: shadowCoaches.map((c) => c._id),
+            shadowCoachName: shadowCoaches.map((c) => c.coachName).join(", "),
+            // Pin a legacy confirmation to the coach it was given to before the list changes.
+            $unset: { shadowCoachAttendance: 1 },
+            ...(legacyAttendance?.confirmed &&
+              previousShadowCoachIds.length === 1 && {
+                $push: {
+                  shadowCoachAttendances: {
+                    shadowCoachId: new Types.ObjectId(previousShadowCoachIds[0]),
+                    confirmed: true,
+                    confirmedAt: legacyAttendance.confirmedAt,
+                    confirmedByCoachId: legacyAttendance.confirmedByCoachId,
+                    confirmedByCoachName: legacyAttendance.confirmedByCoachName,
+                    notes: legacyAttendance.notes,
+                  },
+                },
+              }),
           }),
         },
         { new: true },
@@ -781,8 +769,15 @@ export class SchedulerService {
       }
     }
 
-    if (resolvedShadowCoachId && newClass) {
-      await ShadowCoachService.notifyClassAssignment(resolvedShadowCoachId, newClass);
+    if (newClass) {
+      const moved =
+        previousStartTime?.getTime() !== (newClass as IScheduledClass).startTime.getTime();
+      for (const coach of shadowCoaches) {
+        // Coaches already on the class only hear about it again when its time changed.
+        if (moved || !previousShadowCoachIds.includes(String(coach._id))) {
+          await ShadowCoachService.notifyClassAssignment(coach._id as Types.ObjectId, newClass);
+        }
+      }
     }
 
     return newClass;

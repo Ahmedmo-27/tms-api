@@ -63,17 +63,12 @@ export const getClassShadowChecklist = asyncHandler(async (req: Request, res: Re
     throw new BadRequestError("INVALID_ID", "Invalid class ID format");
   }
 
-  const cls = await ScheduledClass.findById(scid);
+  const cls = await ScheduledClass.findById(scid).populate(
+    "shadowCoachId",
+    "coachName currentPhase shadowCategory"
+  );
   if (!cls) {
     throw new NotFoundError("CLASS_NOT_FOUND", "Class not found", { scid });
-  }
-
-  if (!cls.shadowCoachId) {
-    throw new NotFoundError(
-      "NO_SHADOW_COACH",
-      "This class does not have an assigned shadow coach",
-      { scid }
-    );
   }
 
   // Verify access: Lead coach on this class OR managing coach
@@ -87,9 +82,15 @@ export const getClassShadowChecklist = asyncHandler(async (req: Request, res: Re
     );
   }
 
-  const progress = await ShadowCoachService.getProgress(cls.shadowCoachId);
+  // Viewing without naming a coach opens on the first one.
+  const shadowCoachId = ShadowCoachService.resolveClassShadowCoachId(
+    cls,
+    req.query?.shadowCoachId || ShadowCoachService.getClassShadowCoachIds(cls)[0]
+  );
+  const progress = await ShadowCoachService.getProgress(shadowCoachId);
   return new SuccessResponse("Shadow coach checklist found", {
     scheduledClassId: scid,
+    shadowCoaches: ShadowCoachService.getClassShadowCoachRefs(cls),
     shadowCoach: {
       id: progress.coachId,
       name: progress.coachName,
@@ -109,7 +110,7 @@ export const getClassShadowChecklist = asyncHandler(async (req: Request, res: Re
 export const updateClassShadowChecklist = asyncHandler(async (req: Request, res: Response) => {
   const coachReq = req as CoachAuthRequest;
   const { scid } = req.params;
-  const { itemKey, isDone, notes } = req.body;
+  const { itemKey, isDone, notes, shadowCoachId } = req.body;
 
   if (!scid || !Types.ObjectId.isValid(scid)) {
     throw new BadRequestError("INVALID_ID", "Invalid class ID format");
@@ -124,14 +125,6 @@ export const updateClassShadowChecklist = asyncHandler(async (req: Request, res:
   const cls = await ScheduledClass.findById(scid);
   if (!cls) {
     throw new NotFoundError("CLASS_NOT_FOUND", "Class not found", { scid });
-  }
-
-  if (!cls.shadowCoachId) {
-    throw new NotFoundError(
-      "NO_SHADOW_COACH",
-      "This class does not have an assigned shadow coach",
-      { scid }
-    );
   }
 
   // Verify access: Lead coach of this class (does not require managing coach) or managing coach
@@ -153,7 +146,7 @@ export const updateClassShadowChecklist = asyncHandler(async (req: Request, res:
   }
 
   const updatedProgress = await ShadowCoachService.markChecklistItem(
-    cls.shadowCoachId,
+    ShadowCoachService.resolveClassShadowCoachId(cls, shadowCoachId),
     itemKey,
     isDone,
     {
@@ -324,6 +317,7 @@ export const getMyShadowChecklist = asyncHandler(async (req: Request, res: Respo
     const isPast = end.getTime() < cairoNow.getTime();
     const isToday = isSameCairoDay(start, cairoNow);
     const status = isToday ? "today" : isPast ? "completed" : "upcoming";
+    const attendance = ShadowCoachService.getClassShadowAttendance(cls, stringIds);
 
     return {
       scheduledClassId: cls._id.toString(),
@@ -335,11 +329,11 @@ export const getMyShadowChecklist = asyncHandler(async (req: Request, res: Respo
         ? cls.coachId.map((c: any) => c.coachName || "Coach").join(", ")
         : cls.coachName || "Lead Coach",
       status,
-      shadowAttendanceConfirmed: Boolean(cls.shadowCoachAttendance?.confirmed),
-      shadowAttendanceConfirmedAt: cls.shadowCoachAttendance?.confirmedAt
-        ? cls.shadowCoachAttendance.confirmedAt.toISOString()
+      shadowAttendanceConfirmed: Boolean(attendance?.confirmed),
+      shadowAttendanceConfirmedAt: attendance?.confirmedAt
+        ? attendance.confirmedAt.toISOString()
         : undefined,
-      shadowAttendanceConfirmedBy: cls.shadowCoachAttendance?.confirmedByCoachName,
+      shadowAttendanceConfirmedBy: attendance?.confirmedByCoachName,
     };
   });
 
@@ -362,8 +356,8 @@ export const getMyShadowChecklist = asyncHandler(async (req: Request, res: Respo
 
 /**
  * PATCH /api/coach/managing/classes/:scid/shadow-coach
- * Allows managing coaches to assign, update, or remove a shadow coach for an existing scheduled class.
- * Body: { shadowCoachId?: string | null }
+ * Allows managing coaches to set the full list of shadow coaches for an existing scheduled class.
+ * Body: { shadowCoachId?: string | string[] | null }
  */
 export const assignClassShadowCoach = asyncHandler(async (req: Request, res: Response) => {
   const coachReq = req as CoachAuthRequest;
@@ -375,13 +369,13 @@ export const assignClassShadowCoach = asyncHandler(async (req: Request, res: Res
   }
 
   const updated = await SchedulerService.editClass(
-    { shadowCoachId: shadowCoachId === "none" || !shadowCoachId ? null : shadowCoachId },
+    { shadowCoachId },
     scid,
     null,
     coachReq.userRole
   );
 
-  return new SuccessResponse("Shadow coach assigned to class successfully", updated).send(res);
+  return new SuccessResponse("Shadow coaches updated for class successfully", updated).send(res);
 });
 
 /**
@@ -420,7 +414,7 @@ export const getUpcomingClassesForAssignment = asyncHandler(async (req: Request,
 export const markClassShadowAttendance = asyncHandler(async (req: Request, res: Response) => {
   const coachReq = req as CoachAuthRequest;
   const { scid } = req.params;
-  const { attended, notes } = req.body;
+  const { attended, notes, shadowCoachId } = req.body;
 
   if (!scid || !Types.ObjectId.isValid(scid)) {
     throw new BadRequestError("INVALID_ID", "Invalid class ID format");
@@ -432,9 +426,6 @@ export const markClassShadowAttendance = asyncHandler(async (req: Request, res: 
   const cls = await ScheduledClass.findById(scid);
   if (!cls) {
     throw new NotFoundError("CLASS_NOT_FOUND", "Class not found", { scid });
-  }
-  if (!cls.shadowCoachId) {
-    throw new NotFoundError("NO_SHADOW_COACH", "This class does not have an assigned shadow coach", { scid });
   }
 
   const isAssignedLeadCoach = await isAssignedLeadCoachOfClass(cls, coachReq);
@@ -457,7 +448,8 @@ export const markClassShadowAttendance = asyncHandler(async (req: Request, res: 
     scid,
     attended,
     { _id: coachReq.coachDocId, coachName: signerName || "Lead Coach" },
-    notes
+    notes,
+    shadowCoachId
   );
 
   return new SuccessResponse("Shadow coach attendance updated", updated).send(res);

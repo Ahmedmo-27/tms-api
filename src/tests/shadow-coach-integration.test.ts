@@ -282,7 +282,7 @@ describe("Shadow Coach End-to-End System Integration Suite", () => {
       );
 
       expect(unassigned).toBeDefined();
-      expect(unassigned!.shadowCoachId).toBeNull();
+      expect(unassigned!.shadowCoachId).toHaveLength(0);
       expect(unassigned!.shadowCoachName).toBe("");
 
       // Restore assignment for subsequent test sections
