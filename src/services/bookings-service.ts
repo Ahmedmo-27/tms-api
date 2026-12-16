@@ -644,14 +644,23 @@ export class BookingsService {
         SCAN_ERROR_MESSAGES.PAST_ATTENDANCE_DEADLINE,
       );
     }
-    // If the UID does not belong to a member, allow guest scan without booking checks.
+    // No Member record means a non-member who never paid a drop-in (paying one
+    // creates the record and the booking). They have no booking for this class,
+    // so the scan fails like any unbooked scan instead of passing as a guest.
     if (!member) {
-      io.emit("SUCCESS-SCAN", {
-        code: "CLASS_ATTENDED",
-        message: "Success",
-        member: memberName,
+      const user = await User.findById(uid)
+        .select("name")
+        .lean<{ name?: string } | null>();
+      io.emit("FAILED-SCAN", {
+        code: "CLASS_NOT_BOOKED",
+        message: "Member is not booked",
+        member: user?.name ?? memberName,
       });
-      return;
+      await recordFailedClassScan(scid, uid);
+      throw new NotFoundError(
+        "CLASS_NOT_BOOKED",
+        SCAN_ERROR_MESSAGES.CLASS_NOT_BOOKED,
+      );
     }
     const isBooked = await scheduledClass.checkBookedMember(
       uid,
