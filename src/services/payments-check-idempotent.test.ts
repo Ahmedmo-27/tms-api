@@ -117,6 +117,63 @@ describe("PaymentsService.checkPayment multi-order / idempotency", () => {
       BadRequestError,
     );
   });
+
+  it("includes the bank decline reason for a declined Apple Pay order", async () => {
+    (PaymentsService as any).geidea.get.mockResolvedValue({
+      data: {
+        orders: [
+          {
+            orderId: "order-applepay-declined",
+            currency: "EGP",
+            totalAmount: 450,
+            status: "InProgress",
+            detailedStatus: "PayFailed",
+            transactions: [
+              {
+                type: "Pay",
+                status: "Failed",
+                codes: {
+                  acquirerCode: "51",
+                  acquirerMessage: "Not sufficient funds",
+                  responseCode: "700",
+                  responseMessage: "Payment failed",
+                  detailedResponseCode: "511",
+                  detailedResponseMessage: "Insufficient funds",
+                },
+              },
+            ],
+          },
+        ],
+      },
+    });
+
+    await expect(PaymentsService.checkPayment(mref, amount)).rejects.toMatchObject({
+      code: "PAYMENT_FAILED",
+      message: "Payment was declined: Insufficient funds",
+      context: { declineReason: "Insufficient funds" },
+    });
+  });
+
+  it("keeps the generic message when Geidea gives no decline reason", async () => {
+    (PaymentsService as any).geidea.get.mockResolvedValue({
+      data: {
+        orders: [
+          {
+            orderId: "order-pending",
+            currency: "EGP",
+            totalAmount: 450,
+            status: "InProgress",
+            transactions: [],
+          },
+        ],
+      },
+    });
+
+    await expect(PaymentsService.checkPayment(mref, amount)).rejects.toMatchObject({
+      code: "PAYMENT_FAILED",
+      message: "Payment is not completed",
+    });
+  });
 });
 
 describe("PaymentsService.findPaymentByMerchantReference", () => {

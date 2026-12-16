@@ -64,6 +64,42 @@ function mapRefundToPaymentEntry(refund: IRefund): PaymentListEntry {
   } as PaymentListEntry;
 }
 
+type GeideaTransaction = {
+  type?: string;
+  status?: string;
+  codes?: {
+    acquirerMessage?: string | null;
+    responseMessage?: string | null;
+    detailedResponseMessage?: string | null;
+  } | null;
+};
+
+type GeideaOrder = {
+  orderId?: string;
+  currency?: string;
+  totalAmount?: number;
+  status?: string;
+  detailedStatus?: string;
+  transactions?: GeideaTransaction[] | null;
+};
+
+/**
+ * Bank / gateway reason for the latest failed transaction on a Geidea order
+ * (e.g. "Insufficient funds"), so the app can tell the member why it failed
+ * instead of a generic message.
+ */
+export function getGeideaDeclineReason(order?: GeideaOrder): string | null {
+  const failed = (order?.transactions ?? []).filter(
+    (t) => t?.status && t.status.toLowerCase() !== "success",
+  );
+  const last = failed[failed.length - 1];
+  const reason =
+    last?.codes?.detailedResponseMessage ||
+    last?.codes?.acquirerMessage ||
+    last?.codes?.responseMessage;
+  return reason ? String(reason).trim() || null : null;
+}
+
 export class PaymentsService {
   static token = Buffer.from(
     `${process.env.GEIDEA_MERCHANT_KEY}:${process.env.GEIDEA_API_PASSWORD}`
@@ -305,13 +341,7 @@ export class PaymentsService {
       `/order?MerchantReferenceId=${merchantReferenceId}`
     );
     logger.info(`Geidea response for reference ${merchantReferenceId}:`, response.data);
-    const orders: Array<{
-      orderId?: string;
-      currency?: string;
-      totalAmount?: number;
-      status?: string;
-      detailedStatus?: string;
-    }> = response.data?.orders || [];
+    const orders: GeideaOrder[] = response.data?.orders || [];
 
     if (orders.length > 1) {
       logger.warn(
@@ -343,7 +373,14 @@ export class PaymentsService {
           "Payment amount doesn't match required amount",
         );
       }
-      throw new BadRequestError("PAYMENT_FAILED", "Payment is not completed");
+      const declineReason = getGeideaDeclineReason(first);
+      throw new BadRequestError(
+        "PAYMENT_FAILED",
+        declineReason
+          ? `Payment was declined: ${declineReason}`
+          : "Payment is not completed",
+        declineReason ? { declineReason } : {},
+      );
     }
 
     const orderIds = matchingSuccess
