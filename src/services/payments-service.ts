@@ -3,7 +3,7 @@ import Refund, { IRefund } from "../models/refund";
 import Member from "../models/member";
 import { ClientSession, Types } from "mongoose";
 import axios from "axios";
-import { BadRequestError, ConflictError, NotFoundError } from "../core/ApiError";
+import { ApiError, BadRequestError, ConflictError, NotFoundError } from "../core/ApiError";
 import { IPayment } from "../models/payment";
 
 export interface UpdatePaymentInput {
@@ -25,6 +25,7 @@ export interface UpdatePaymentInput {
 }
 import logger from "../config/logger";
 import { refundPaymentToRentalSystem } from "./egygap-erp-service";
+import { syncPaymentToErp } from "../utils/erp-sync";
 import { startOfDay, endOfDay, startOfMonth, endOfMonth } from "date-fns";
 import { buildCairoDateRangeQuery } from "../utils/date-range-query";
 import { resolveOpenGymPaymentPurposeLabel } from "../utils/open-gym-payment-purpose";
@@ -100,12 +101,21 @@ export function getGeideaDeclineReason(order?: GeideaOrder): string | null {
   return reason ? String(reason).trim() || null : null;
 }
 
+/** Also blocks query objects such as {"$ne": null} sent in place of a string. */
+function assertMerchantReference(value: unknown): void {
+  if (typeof value !== "string" || !value.trim()) {
+    throw new BadRequestError("INVALID_PAYMENT", "Payment reference is required");
+  }
+}
+
 export class PaymentsService {
   static token = Buffer.from(
     `${process.env.GEIDEA_MERCHANT_KEY}:${process.env.GEIDEA_API_PASSWORD}`
   ).toString("base64");
   static geidea = axios.create({
     baseURL: process.env.GEIDEA_URL,
+    // The app gives up after 15s, so answer before that
+    timeout: 10_000,
     withCredentials: true,
     headers: {
       Authorization: `Basic ${this.token}`,
@@ -337,9 +347,10 @@ export class PaymentsService {
     merchantReferenceId: string,
     amount: number
   ): Promise<string> {
-    const response = await this.geidea.get(
-      `/order?MerchantReferenceId=${merchantReferenceId}`
-    );
+    assertMerchantReference(merchantReferenceId);
+    const response = await this.geidea.get("/order", {
+      params: { MerchantReferenceId: merchantReferenceId },
+    });
     logger.info(`Geidea response for reference ${merchantReferenceId}:`, response.data);
     const orders: GeideaOrder[] = response.data?.orders || [];
 
@@ -409,15 +420,77 @@ export class PaymentsService {
     );
   }
 
+  /**
+   * Money reached Geidea but the booking or package could not be given.
+   * Saves the payment so staff can see it and refund or rebook. Never throws.
+   */
+  static async recordUnfulfilledPayment(params: {
+    uid: string;
+    amount: number;
+    merchantReferenceId: string;
+    purpose: "DROPIN" | "PACKAGE";
+    /** The refusal that followed the payment. */
+    cause: unknown;
+    scid?: string;
+    pkgId?: string;
+    locationId?: string;
+  }): Promise<void> {
+    const { uid, amount, merchantReferenceId, purpose, cause, scid, pkgId, locationId } = params;
+    if (axios.isAxiosError(cause)) {
+      // Asking again now would outlast the app's 15s wait
+      logger.error(`Geidea unreachable; check payment ${merchantReferenceId} by hand`, { uid, scid, pkgId });
+      return;
+    }
+    const reason = (cause as { code?: string })?.code ?? "ERROR";
+    try {
+      const orderId = await this.checkPayment(merchantReferenceId, amount);
+      const payment = await this.savePayment(
+        uid,
+        amount,
+        "APP",
+        purpose,
+        undefined,
+        orderId,
+        merchantReferenceId,
+        scid ? new Types.ObjectId(scid) : undefined,
+        pkgId ? new Types.ObjectId(pkgId) : undefined,
+        undefined,
+        `PAID BUT NOT FULFILLED (${reason}) - refund or rebook`,
+        undefined,
+        undefined,
+        locationId,
+      );
+      logger.error("Member paid but was not given the purchase", {
+        paymentId: payment._id,
+        uid,
+        merchantReferenceId,
+        orderId,
+        reason,
+      });
+      syncPaymentToErp(payment);
+    } catch (err) {
+      if (err instanceof ApiError) {
+        // No completed, unrecorded order: the member was not charged
+        logger.info(`No unfulfilled payment for ${merchantReferenceId}: ${err.code}`);
+        return;
+      }
+      logger.error(`Could not check or record a possible unfulfilled payment ${merchantReferenceId}`, err);
+    }
+  }
+
   /** Non-refunded APP payment already saved for this Geidea merchant reference. */
   static async findPaymentByMerchantReference(
     merchantReferenceId: string,
     purpose?: string,
     maxAgeMinutes?: number,
+    /** Who and what was paid for; a reference must not unlock anything else. */
+    paidFor: { uid?: string; scid?: string; pkgId?: string } = {},
   ): Promise<IPayment | null> {
+    assertMerchantReference(merchantReferenceId);
     const query: Record<string, unknown> = {
       merchantReferenceId,
       isRefunded: { $ne: true },
+      ...paidFor,
     };
     if (purpose) query.purpose = purpose;
     if (maxAgeMinutes != null && maxAgeMinutes > 0) {
@@ -433,7 +506,7 @@ export class PaymentsService {
     amount: number,
     paymentMethod: string,
     purpose: string,
-    session: ClientSession,
+    session: ClientSession | undefined,
     orderId?: string,
     merchantReferenceId?: string,
     scid?: Types.ObjectId,

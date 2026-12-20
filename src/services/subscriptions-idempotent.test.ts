@@ -172,6 +172,7 @@ describe("SubscriptionsService.subscribeToPackage idempotency", () => {
       mref,
       "PACKAGE",
       30,
+      { uid, pkgId: pkgId.toString() },
     );
     expect(PaymentsService.checkPayment).toHaveBeenCalledWith(mref, 3825);
     expect(Member.addPackage).not.toHaveBeenCalled();

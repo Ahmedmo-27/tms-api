@@ -142,6 +142,7 @@ describe("Simulation: Legacy Mobile App (Before Update is Installed)", () => {
         legacyMerchantRef,
         "PACKAGE",
         30,
+        { uid, pkgId: pkgId.toString() },
       );
 
       // 5. Verify checkPayment was called to verify with Geidea

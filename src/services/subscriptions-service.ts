@@ -42,6 +42,7 @@ import {
 } from "../utils/matcha-branch";
 import { resolveAppPackageLocationId } from "../utils/app-package-location";
 import Payment from "../models/payment";
+import { syncPaymentToErp } from "../utils/erp-sync";
 import {
   isCoacheraOnlinePackage,
   notifyCoacheraOfPurchase,
@@ -1065,6 +1066,56 @@ export class SubscriptionsService {
     note?: string,
     io?: SocketIOServer,
   ) {
+    if (paymentMethod === "APP" && !merchantReferenceId)
+      throw new BadRequestError("INVALID_PAYMENT", "Payment reference is required");
+    try {
+      await SubscriptionsService.fulfilPackagePurchase(
+        uid, pkgId, startDate, paymentMethod, merchantReferenceId, promoCode, note, io,
+      );
+    } catch (err) {
+      if (paymentMethod === "APP") {
+        await SubscriptionsService.recordUnfulfilledPackage(
+          uid, pkgId, merchantReferenceId!, promoCode, err,
+        ).catch((e) => logger.error("Recording unfulfilled package payment failed", e));
+      }
+      throw err;
+    }
+  }
+
+  /** The app has already charged the member, so a refusal must leave a record. */
+  private static async recordUnfulfilledPackage(
+    uid: string,
+    pkgId: string,
+    merchantReferenceId: string,
+    promoCode: string | undefined,
+    cause: unknown,
+  ): Promise<void> {
+    const pkg = await Package.findById(pkgId).catch(() => null);
+    if (!pkg) return;
+    const amount = promoCode
+      ? await PromoCode.getDiscountedPrice(promoCode, pkg.price, "PACKAGE")
+      : pkg.price;
+    await PaymentsService.recordUnfulfilledPayment({
+      uid,
+      amount: amount ?? pkg.price,
+      merchantReferenceId,
+      purpose: "PACKAGE",
+      cause,
+      pkgId,
+      locationId: await resolveAppPackageLocationId(pkg, false),
+    });
+  }
+
+  private static async fulfilPackagePurchase(
+    uid: string,
+    pkgId: string,
+    startDate: string,
+    paymentMethod: string,
+    merchantReferenceId?: string,
+    promoCode?: string,
+    note?: string,
+    io?: SocketIOServer,
+  ) {
     let orderId: string | undefined;
     const pkg = await Package.findById(pkgId);
     if (!pkg)
@@ -1138,6 +1189,7 @@ export class SubscriptionsService {
           merchantReferenceId,
           "PACKAGE",
           30,
+          { uid, pkgId },
         );
       if (existingPayment) {
         const alreadyHasPkg = await Member.hasPackageOnStartDay(
@@ -1231,6 +1283,7 @@ export class SubscriptionsService {
             merchantReferenceId,
             "PACKAGE",
             30,
+            { uid, pkgId },
           );
           if (recorded) {
             const alreadyHasPkg = await Member.hasPackageOnStartDay(
@@ -1311,6 +1364,7 @@ export class SubscriptionsService {
     let subscriberUser: any = null;
 
     await runInTransaction(async (session: ClientSession) => {
+      createdPayment = null; // the transaction may be retried
       await SubscriptionsService.assertNoDuplicateMemberPackage(
         uid,
         pkg._id.toString(),
@@ -1336,6 +1390,8 @@ export class SubscriptionsService {
         const recentCutoff = new Date(Date.now() - 30 * 60 * 1000);
         const racePayment = await Payment.findOne({
           merchantReferenceId,
+          uid,
+          pkgId: packageId,
           purpose: "PACKAGE",
           isRefunded: { $ne: true },
           paymentTime: { $gte: recentCutoff },
@@ -1434,10 +1490,11 @@ export class SubscriptionsService {
           io.to(`coach:${pkg.coachId.toString()}`).emit("coach:newPackage", payload);
         }
       }
-      if (pkg.category !== "PERSONAL_TRAINING") {
-        await sendPaymentToRentalSystem(payment);
-      }
     });
+
+    if (createdPayment && pkg.category !== "PERSONAL_TRAINING") {
+      syncPaymentToErp(createdPayment);
+    }
 
     if (isCoacheraOnlinePackage(pkg) && createdPayment) {
       await notifyCoacheraOfPurchase({

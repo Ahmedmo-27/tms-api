@@ -13,6 +13,7 @@ import {
   filterPackagesByPtCoachHistory,
   resolveMemberPurchasedPtCoachIds,
 } from "../../utils/pt-package-visibility";
+import { shortPackageIdsEnabled, toFullId, toShortId } from "../../utils/package-alias";
 
 // GET all packages to subscribe
 export const getPackage = asyncHandler(async function (
@@ -69,7 +70,10 @@ export const getPackage = asyncHandler(async function (
     }
     throw new NotFoundError("PACKAGES_NOT_FOUND", "Packages not found");
   }
-  new SuccessResponse("Packages Found!", packages).send(res);
+  const listed = shortPackageIdsEnabled()
+    ? packages.map((p) => ({ ...p.toObject(), _id: toShortId(p._id) }))
+    : packages;
+  new SuccessResponse("Packages Found!", listed).send(res);
 });
 
 
@@ -108,7 +112,8 @@ export const subToPackage = asyncHandler(async function (
 ): Promise<void> {
   const authReq = req as AuthRequest;
   const _id = authReq.user._id as string;
-  const { pkgId, merchantReferenceId, promoCode } = req.body;
+  const { merchantReferenceId, promoCode } = req.body;
+  const pkgId = toFullId(req.body.pkgId);
   const io = req.app.get("io");
   await SubscriptionsService.subscribeToPackage(
     _id,
