@@ -1,7 +1,7 @@
 import { Request, Response } from "express";
 import { AuthRequest } from "../../middlewares/auth.middleware";
 import Member from "../../models/member";
-import { NotFoundError } from "../../core/ApiError";
+import { ApiError, NotFoundError } from "../../core/ApiError";
 import { SuccessResponse } from "../../core/ApiResponse";
 import asyncHandler from "../../utils/asyncHandler";
 
@@ -13,6 +13,7 @@ import { parseScanPayload } from "../../utils/scan-payload";
 import { getInvalidQrCodeMessage } from "../../utils/error-messages";
 import {
   AppVersionRequest,
+  compareSemver,
   UPDATE_REMINDER_MESSAGE,
   withUpdateReminder,
 } from "../../middlewares/appVersion.middleware";
@@ -20,6 +21,34 @@ import {
   invalidateMemberReadCache,
   invalidateScanReadCache,
 } from "../../cache/response-cache";
+
+/** Newest app build that offers a paid drop-in on any booking error it does not know. */
+const LAST_APP_WITHOUT_WAITLIST_ERRORS = "1.0.13";
+
+/**
+ * Those builds open the payment gateway from the drop-in offer. CLASS_NOT_FOUND
+ * makes them show the message only, so nobody pays for a spot they can't have.
+ */
+async function toPaymentSafeError(
+  req: Request,
+  scid: string,
+  err: unknown,
+): Promise<unknown> {
+  const version = (req as AppVersionRequest).appVersionInfo?.clientVersion;
+  if (!(err instanceof ApiError)) return err;
+  if (version && compareSemver(version, LAST_APP_WITHOUT_WAITLIST_ERRORS) > 0)
+    return err;
+  const noSpot = [
+    "SPOT_RESERVED",
+    "STILL_WAITING",
+    "RESERVATION_EXPIRED",
+    "CLASS_FULLY_BOOKED",
+    "ALREADY_BOOKED",
+  ].includes(err.code);
+  if (noSpot || !(await BookingsService.allowsDropIn(scid)))
+    return new NotFoundError("CLASS_NOT_FOUND", err.message, { code: err.code });
+  return err;
+}
 
 function sendAttendanceSuccess(req: Request, res: Response): void {
   const authReq = req as AuthRequest;
@@ -94,12 +123,26 @@ export const bookClass = asyncHandler(async function (
     new SuccessResponse(UPDATE_REMINDER_MESSAGE).send(res);
     return;
   }
-  const result = await BookingsService.addBooking(uid, scid, false, "member");
+  let result;
+  try {
+    result = await BookingsService.addBooking(uid, scid, false, "member");
+  } catch (err) {
+    throw await toPaymentSafeError(req, scid, err);
+  }
   invalidateMemberReadCache(uid);
   new SuccessResponse(withUpdateReminder(req, "Class Booked!"), {
     usesPackageSession: result.usesPackageSession,
     cancellationDeadline: result.cancellationDeadline.toISOString(),
   }).send(res);
+});
+
+export const checkDropIn = asyncHandler(async function (
+  req: Request,
+  res: Response
+): Promise<void> {
+  const uid = (req as AuthRequest).user._id as string;
+  const result = await BookingsService.checkDropIn(uid, req.params.scid);
+  new SuccessResponse("Drop-in available", result).send(res);
 });
 
 export const bookDropIn = asyncHandler(async function (
