@@ -89,6 +89,11 @@ jest.mock("../../models/nonUserPackage", () => ({
 jest.mock("../../models/coachNotification", () => ({
   create: jest.fn().mockResolvedValue(undefined),
 }));
+jest.mock("../../services/coach-service", () => ({
+  CoachService: {
+    getCoachContactInfo: jest.fn().mockResolvedValue(null),
+  },
+}));
 jest.mock("../../services/payments-service", () => ({
   PaymentsService: {
     savePayment: jest.fn().mockResolvedValue({

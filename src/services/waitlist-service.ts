@@ -10,6 +10,7 @@ import {
   NotFoundError,
   ConflictError,
   BadRequestError,
+  ForbiddenError,
 } from "../core/ApiError";
 import logger from "../config/logger";
 import { runInTransaction } from "../utils/transaction";
@@ -26,7 +27,99 @@ import {
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
 
+export interface SpotAccess {
+  /** Spots anyone may take, after holding one for each waitlisted member. */
+  publicSlots: number;
+  /** It is this user's turn: they hold the active reservation. */
+  hasTurn: boolean;
+}
+
 export class WaitlistService {
+  /**
+   * Every freed spot belongs to the waitlist until 1 hour before class, whether
+   * or not it has been offered yet. After that only a live offer holds a spot.
+   */
+  static async getSpotAccess(
+    classes: { _id: any; availableSlots: number; startTime: Date }[],
+    uid: string,
+  ): Promise<Map<string, SpotAccess>> {
+    const sessionId = { $in: classes.map((c) => c._id) };
+    const entries = await WaitlistEntry.find({
+      sessionId,
+      status: { $in: ["WAITING", "NOTIFIED"] },
+    });
+    const reservations = await Reservation.find({ sessionId, status: "ACTIVE" });
+
+    const access = new Map<string, SpotAccess>();
+    for (const cls of classes) {
+      const id = cls._id.toString();
+      const forClass = (doc: { sessionId: Types.ObjectId }) =>
+        doc.sessionId.toString() === id;
+      const offers = reservations.filter(forClass);
+      const beforeCutoff = cls.startTime.getTime() - Date.now() > HOUR;
+      const held = beforeCutoff
+        ? Math.max(entries.filter(forClass).length, offers.length)
+        : offers.length;
+      access.set(id, {
+        publicSlots: cls.availableSlots - held,
+        hasTurn: offers.some((r) => r.userId.toString() === uid.toString()),
+      });
+    }
+    return access;
+  }
+
+  /** Throws unless a public spot is open or it is this user's turn. */
+  static async assertCanTakeSpot(
+    scheduledClass: { _id: any; availableSlots: number; startTime: Date },
+    uid: string,
+  ): Promise<void> {
+    const access = await WaitlistService.getSpotAccess([scheduledClass], uid);
+    const { publicSlots, hasTurn } = access.get(scheduledClass._id.toString())!;
+    if (hasTurn || publicSlots > 0) return;
+
+    const mine = { sessionId: scheduledClass._id, userId: new Types.ObjectId(uid) };
+    if (await WaitlistEntry.findOne({ ...mine, status: "WAITING" })) {
+      throw new ForbiddenError("STILL_WAITING", "You are currently on the waitlist. We will notify you when it is your turn.");
+    }
+    if (await Reservation.findOne({ ...mine, status: "EXPIRED" })) {
+      throw new ForbiddenError("RESERVATION_EXPIRED", "Your reservation window has expired. The spot has been passed to the next person.");
+    }
+    if (scheduledClass.availableSlots <= 0) {
+      throw new ConflictError("CLASS_FULLY_BOOKED", "Class is fully booked. Please join the waitlist.");
+    }
+    throw new ForbiddenError("SPOT_RESERVED", "Available spots are currently reserved for waitlisted members. Please join the waitlist.");
+  }
+
+  /** Not a count: people leaving the list would give two members one position. */
+  static async nextPosition(scid: string): Promise<number> {
+    const last = await WaitlistEntry.findOne({
+      sessionId: new Types.ObjectId(scid),
+    }).sort({ position: -1 });
+    return (last?.position ?? 0) + 1;
+  }
+
+  /** Closes the user's offer and waitlist entry once they are booked. */
+  static async markBooked(
+    scid: string,
+    uid: string,
+    session: ClientSession,
+  ): Promise<void> {
+    const mine = {
+      sessionId: new Types.ObjectId(scid),
+      userId: new Types.ObjectId(uid),
+    };
+    await Reservation.updateOne(
+      { ...mine, status: "ACTIVE" },
+      { status: "COMPLETED" },
+      { session },
+    );
+    await WaitlistEntry.updateOne(
+      { ...mine, status: { $in: ["WAITING", "NOTIFIED"] } },
+      { status: "BOOKED" },
+      { session },
+    );
+  }
+
   static async checkMemberPackageEligibility(
     userId: string | Types.ObjectId,
     classId: string | Types.ObjectId,
@@ -92,7 +185,16 @@ export class WaitlistService {
       await assertMatchaSessionForPendingUser(scheduledClass);
     }
 
-    if (scheduledClass.availableSlots > 0) {
+    if (scheduledClass.bookedMembers.some((m) => m.uid.toString() === uid.toString())) {
+      throw new ConflictError(
+        "ALREADY_BOOKED",
+        "You have already booked this class"
+      );
+    }
+
+    // Spots held for the waitlist are not available to this user
+    const access = await WaitlistService.getSpotAccess([scheduledClass], uid);
+    if (access.get(scid)!.publicSlots > 0) {
       throw new BadRequestError(
         "SLOTS_AVAILABLE",
         "Cannot join waitlist when slots are available"
@@ -115,15 +217,10 @@ export class WaitlistService {
       );
     }
 
-    const count = await WaitlistEntry.countDocuments({
-      sessionId: new Types.ObjectId(scid),
-      status: "WAITING",
-    });
-
     const entry = new WaitlistEntry({
       sessionId: new Types.ObjectId(scid),
       userId: new Types.ObjectId(uid),
-      position: count + 1,
+      position: await WaitlistService.nextPosition(scid),
       status: "WAITING",
     });
 
@@ -146,8 +243,7 @@ export class WaitlistService {
       },
       {
         status: "CANCELLED",
-      },
-      { new: true }
+      }
     );
 
     if (!entry) {
@@ -205,7 +301,7 @@ export class WaitlistService {
     const waitingUsers = await WaitlistEntry.find({
       sessionId: new Types.ObjectId(scid),
       status: "WAITING",
-    }).sort({ position: 1 });
+    }).sort({ position: 1, joinedAt: 1 });
 
     if (waitingUsers.length === 0) return;
 
@@ -348,6 +444,28 @@ export class WaitlistService {
     }
   }
 
+  /**
+   * Offers any open spot that still has people waiting. Spots are freed from
+   * many places (refunds, scan edits, capacity changes), so this catches them all.
+   */
+  static async offerFreedSpots() {
+    const open = await ScheduledClass.find({
+      startTime: { $gt: new Date(Date.now() + HOUR) },
+      availableSlots: { $gt: 0 },
+    }).select("_id");
+    const waiting = await WaitlistEntry.distinct("sessionId", {
+      sessionId: { $in: open.map((c) => c._id) },
+      status: "WAITING",
+    });
+    for (const scid of waiting) {
+      try {
+        await WaitlistService.processWaitlist(scid.toString());
+      } catch (err) {
+        logger.error(`Offering freed spot failed for class ${scid}`, err);
+      }
+    }
+  }
+
   static async expireReservations() {
     try {
       const now = new Date();
@@ -379,6 +497,8 @@ export class WaitlistService {
         // Process next waitlist member
         await WaitlistService.processWaitlist(res.sessionId.toString());
       }
+
+      await WaitlistService.offerFreedSpots();
     } catch (error) {
       logger.error("Error running expireReservations cron job:", error);
     }

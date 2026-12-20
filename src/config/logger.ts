@@ -11,13 +11,18 @@ const productionLike = isProductionLike();
 const basePrintf = format.printf(({ level, message, timestamp, ...metadata }) => {
   let msg = `${timestamp} [${level}] : ${message}`;
   if (Object.keys(metadata).length > 0) {
-    const sanitizedMetadata = JSON.stringify(metadata, (key, value) => {
-      if (key === 'socket' || key === 'parser') {
-        return '[Circular]';
-      }
-      return value;
-    });
-    msg += ` ${sanitizedMetadata}`;
+    try {
+      const sanitizedMetadata = JSON.stringify(metadata, (key, value) => {
+        if (key === 'socket' || key === 'parser') {
+          return '[Circular]';
+        }
+        return value;
+      });
+      msg += ` ${sanitizedMetadata}`;
+    } catch (err) {
+      const errName = err instanceof Error ? err.name : 'Error';
+      msg += ` [metadata not loggable: ${errName}]`;
+    }
   }
   return msg;
 });

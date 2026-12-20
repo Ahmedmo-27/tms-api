@@ -11,6 +11,7 @@ import { syncEmails } from "./services/imap-service";
 import { PackageStatusService } from "./services/package-status-service";
 import { MissedSessionService } from "./services/missed-session-service";
 import { WaitlistService } from "./services/waitlist-service";
+import { GeideaReconciliationService } from "./services/geidea-reconciliation-service";
 import { CardCheckInService } from "./services/card-checkin-service";import { CORS_ORIGINS } from "./config/corsOrigins";
 import User from "./models/user";
 import Member from "./models/member";
@@ -256,6 +257,15 @@ const startServer = async () => {
         logger.error("Settling pending entrance taps failed", err)
       );
     }, 60 * 1000);
+
+    // Production only: other environments share the Geidea account, not the database
+    if (process.env.GEIDEA_RECONCILE === "true") {
+      setInterval(() => {
+        GeideaReconciliationService.run().catch((err) =>
+          logger.error("Geidea payment reconciliation failed", err)
+        );
+      }, 5 * 60 * 1000);
+    }
 
     WaitlistService.expireReservations().catch((err) =>
       logger.error("Initial waitlist reservation expiration failed", err)

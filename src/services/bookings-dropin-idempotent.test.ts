@@ -71,6 +71,8 @@ describe("BookingsService.bookDropIn idempotency", () => {
     });
     (Reservation.countDocuments as jest.Mock).mockResolvedValue(0);
     (Reservation.findOne as jest.Mock).mockResolvedValue(null);
+    (Reservation.find as jest.Mock).mockResolvedValue([]);
+    (WaitlistEntry.find as jest.Mock).mockResolvedValue([]);
     (WaitlistEntry.findOne as jest.Mock).mockResolvedValue(null);
     (appPackageLocation.resolveSessionPaymentLocationId as jest.Mock).mockResolvedValue(
       locationId,

@@ -302,7 +302,7 @@ export class SchedulerService {
     );
 
     let scheduledClasses = await ScheduledClass.find(query)
-      .populate({ path: "scans.uid" })
+      .populate({ path: "scans.uid", select: "-password -tokens -resetCode -fcmTokens" })
       .populate({ path: "cid", populate: { path: "locations" } })
       .populate({ path: "locationId", select: "branchName location locationUrl" })
       .populate({ path: "coachId" })
@@ -321,7 +321,7 @@ export class SchedulerService {
           locationId,
         );
         scheduledClasses = await ScheduledClass.find(query)
-          .populate({ path: "scans.uid" })
+          .populate({ path: "scans.uid", select: "-password -tokens -resetCode -fcmTokens" })
           .populate({ path: "cid", populate: { path: "locations" } })
           .populate({ path: "locationId", select: "branchName location locationUrl" })
           .populate({ path: "coachId" })
@@ -352,7 +352,7 @@ export class SchedulerService {
       .populate({ path: "locationId", select: "branchName location locationUrl" })
       .populate({ path: "coachId" })
       .populate({ path: "shadowCoachId", select: "coachName phoneNumber currentPhase shadowCategory" })
-      .populate({ path: "scans.uid" })
+      .populate({ path: "scans.uid", select: "-password -tokens -resetCode -fcmTokens" })
       .populate({ path: "bookedMembers.uid", select: "name phoneNumber" })
       .populate({ path: "waitlistedMembers.uid", select: "name phoneNumber phone" })
       .sort({ startTime: 1 })
@@ -375,7 +375,7 @@ export class SchedulerService {
       .populate({ path: "locationId", select: "branchName location locationUrl" })
       .populate({ path: "coachId" })
       .populate({ path: "shadowCoachId", select: "coachName phoneNumber currentPhase shadowCategory" })
-      .populate({ path: "scans.uid" })
+      .populate({ path: "scans.uid", select: "-password -tokens -resetCode -fcmTokens" })
       .populate({ path: "bookedMembers.uid", select: "name phoneNumber" })
       .populate({ path: "waitlistedMembers.uid", select: "name phoneNumber phone" })
       .sort({ startTime: -1 })

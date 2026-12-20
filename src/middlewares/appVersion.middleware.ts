@@ -146,7 +146,12 @@ export const checkMobileAppVersion = (
   versionReq.appVersionInfo = evaluation;
   versionReq.isOutdatedMobileApp = evaluation.updateAvailable;
 
-  if (!evaluation.forceUpdate) {
+  // These confirm a payment that was already taken, and apps up to 1.0.13 send
+  // them without a version header. Blocking them would lose the member's money.
+  const confirmsPayment =
+    req.method === "POST" && ["/dropIn", "/packages"].includes(req.path);
+
+  if (!evaluation.forceUpdate || confirmsPayment) {
     next();
     return;
   }

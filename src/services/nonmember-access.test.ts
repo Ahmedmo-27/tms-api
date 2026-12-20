@@ -40,6 +40,11 @@ jest.mock("../models/nonUserPackage");
 jest.mock("../models/coachNotification");
 jest.mock("./payments-service");
 jest.mock("./scheduler-service");
+jest.mock("./coach-service", () => ({
+  CoachService: {
+    getCoachContactInfo: jest.fn().mockResolvedValue(null),
+  },
+}));
 jest.mock("./coachera-service", () => ({
   ...jest.requireActual("./coachera-service"),
   notifyCoacheraOfPurchase: jest.fn().mockResolvedValue({ success: true, status: "pending_signup" }),
@@ -125,6 +130,8 @@ describe("Non-Member Access: View Classes, Drop-ins Only, Packages Blocked", () 
       });
       (Reservation.countDocuments as jest.Mock).mockResolvedValue(0);
       (Reservation.findOne as jest.Mock).mockResolvedValue(null);
+      (Reservation.find as jest.Mock).mockResolvedValue([]);
+      (WaitlistEntry.find as jest.Mock).mockResolvedValue([]);
       (WaitlistEntry.findOne as jest.Mock).mockResolvedValue(null);
       (appPackageLocation.resolveSessionPaymentLocationId as jest.Mock).mockResolvedValue("loc-cairo");
       (PaymentsService.findPaymentByMerchantReference as jest.Mock).mockResolvedValue(null);
@@ -162,6 +169,9 @@ describe("Non-Member Access: View Classes, Drop-ins Only, Packages Blocked", () 
           populate: jest.fn().mockResolvedValue(scheduledClass),
         }),
       });
+
+      (Reservation.find as jest.Mock).mockResolvedValue([]);
+      (WaitlistEntry.find as jest.Mock).mockResolvedValue([]);
 
       await expect(
         BookingsService.addBooking(uid, scid),

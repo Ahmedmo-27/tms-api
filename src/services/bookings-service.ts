@@ -40,7 +40,8 @@ import {
   isPendingMember,
 } from "../utils/matcha-branch";
 import { resolveSessionPaymentLocationId } from "../utils/app-package-location";
-import Payment from "../models/payment";
+import Payment, { IPayment } from "../models/payment";
+import { syncPaymentToErp } from "../utils/erp-sync";
 import { locationIdScalarQuery, locationIdsArrayQuery } from "../utils/location-scope";
 import { startOfDateCairo, endOfDateCairo } from "../utils/timezone";
 import {
@@ -129,6 +130,11 @@ export class BookingsService {
     if (!scheduledClass)
       throw new NotFoundError("CLASS_NOT_FOUND", "Class not found");
 
+    // First, because the app offers a paid drop-in on the membership error below
+    if (!isAdminOverride) {
+      await WaitlistService.assertCanTakeSpot(scheduledClass, uid);
+    }
+
     if (await isPendingMember(uid)) {
       throw new ForbiddenError(
         "MEMBERSHIP_REQUIRED",
@@ -143,42 +149,6 @@ export class BookingsService {
     }
     if (!member)
       throw new NotFoundError("MEMBER_NOT_FOUND", "Member not found");
-
-    // Enforce Waitlist Reservations
-    if (!isAdminOverride) {
-      const activeReservationsCount = await Reservation.countDocuments({
-        sessionId: scheduledClass._id,
-        status: "ACTIVE"
-      });
-      const userHasReservation = await Reservation.findOne({
-        sessionId: scheduledClass._id,
-        userId: new Types.ObjectId(uid),
-        status: "ACTIVE"
-      });
-      
-      const publicSlots = scheduledClass.availableSlots - activeReservationsCount;
-      if (publicSlots <= 0 && !userHasReservation) {
-        const expiredReservation = await Reservation.findOne({
-          sessionId: scheduledClass._id,
-          userId: new Types.ObjectId(uid),
-          status: "EXPIRED"
-        });
-        if (expiredReservation) {
-          throw new ForbiddenError("RESERVATION_EXPIRED", "Your reservation window has expired. The spot has been passed to the next person.");
-        }
-
-        const waitingEntry = await WaitlistEntry.findOne({
-          sessionId: scheduledClass._id,
-          userId: new Types.ObjectId(uid),
-          status: "WAITING"
-        });
-        if (waitingEntry) {
-          throw new ForbiddenError("STILL_WAITING", "You are currently on the waitlist. We will notify you when it is your turn.");
-        }
-
-        throw new ForbiddenError("SPOT_RESERVED", "Available spots are currently reserved for waitlisted members. Please join the waitlist.");
-      }
-    }
 
     // Members may book until halfway through the session; admins can override
     if (!isAdminOverride && (scheduledClass.cid as any).category !== "WORKSPACE") {
@@ -315,28 +285,22 @@ export class BookingsService {
         }
       }
 
-      // If user had a reservation, mark it COMPLETED
-      const userReservation = await Reservation.findOne({
-        sessionId: scheduledClass._id,
-        userId: new Types.ObjectId(uid),
-        status: "ACTIVE"
-      }).session(session);
-      
-      if (userReservation) {
-        userReservation.status = "COMPLETED";
-        await userReservation.save({ session });
-        await WaitlistEntry.updateOne(
-          { sessionId: scheduledClass._id, userId: new Types.ObjectId(uid), status: "NOTIFIED" },
-          { status: "BOOKED" },
-          { session }
-        );
-      }
+      await WaitlistService.markBooked(scid, uid, session);
     });
 
     return {
       usesPackageSession: !isFree && !isWorkSpace,
       cancellationDeadline: getCancellationDeadline(scheduledClass.startTime),
     };
+  }
+
+  /** The booking is already cancelled, so a waitlist error must not fail the request. */
+  private static async offerFreedSpot(scid: string): Promise<void> {
+    try {
+      await WaitlistService.processWaitlist(scid);
+    } catch (err) {
+      logger.error(`Waitlist offer failed for class ${scid}; the next sweep retries it`, err);
+    }
   }
 
   // Cancellation policy (see utils/cancellation-policy.ts)
@@ -414,8 +378,7 @@ export class BookingsService {
       await ScheduledClass.removeBookedMember(scid, uid, session);
     });
 
-    // Trigger waitlist processing after transaction succeeds
-    await WaitlistService.processWaitlist(scid);
+    await BookingsService.offerFreedSpot(scid);
 
     return {
       lateCancellation: decision.lateCancellation,
@@ -534,8 +497,7 @@ export class BookingsService {
       );
     });
 
-    // Trigger waitlist processing after transaction succeeds
-    await WaitlistService.processWaitlist(scid);
+    await BookingsService.offerFreedSpot(scid);
   }
 
   /**
@@ -1827,7 +1789,6 @@ export class BookingsService {
     scid: string,
     payment: { _id: Types.ObjectId | string | unknown },
     scheduledClass: { _id: Types.ObjectId },
-    userHasReservation: any,
   ) {
     const member = await Member.findOne({ uid });
     const alreadyBooked = member?.bookings?.some(
@@ -1853,20 +1814,47 @@ export class BookingsService {
       if (!alreadyOnClass) {
         await ScheduledClass.bookMember(scid, uid, "Drop In", session);
       }
-      if (userHasReservation) {
-        userHasReservation.status = "COMPLETED";
-        await userHasReservation.save({ session });
-        await WaitlistEntry.updateOne(
-          {
-            sessionId: scheduledClass._id,
-            userId: new Types.ObjectId(uid),
-            status: "NOTIFIED",
-          },
-          { status: "BOOKED" },
-          { session },
-        );
-      }
+      await WaitlistService.markBooked(scid, uid, session);
     });
+  }
+
+  /** Drop-in rules that do not depend on payment. Throws when the class can't be bought. */
+  private static async assertDropInAllowed(
+    scheduledClass: any,
+    uid: string,
+  ): Promise<void> {
+    if ((scheduledClass.cid as any).category === "WORKSPACE")
+      throw new ConflictError(
+        "DROP_IN_ADMIN_ONLY",
+        "Open gym drop-ins can only be booked by staff",
+      );
+    if ((scheduledClass.cid as any).allowDropIn === false)
+      throw new ConflictError("DROP_IN_DISABLED", "Drop-ins are not allowed for this class");
+
+    // Members may book drop-ins until halfway through the session
+    assertMemberBookingWindow(scheduledClass);
+    await WaitlistService.assertCanTakeSpot(scheduledClass, uid);
+  }
+
+  static async allowsDropIn(scid: string): Promise<boolean> {
+    if (!Types.ObjectId.isValid(scid)) return false;
+    const cls: any = await ScheduledClass.findById(scid).populate({ path: "cid" });
+    return !!cls?.cid && cls.cid.allowDropIn !== false && cls.cid.category !== "WORKSPACE";
+  }
+
+  /** Called by the app before it opens the payment gateway. */
+  static async checkDropIn(uid: string, scid: string): Promise<{ price: number }> {
+    if (!scid || !Types.ObjectId.isValid(scid))
+      throw new NotFoundError("CLASS_NOT_FOUND", "Class not found");
+    const scheduledClass: any = await ScheduledClass.findById(scid).populate({
+      path: "cid",
+    });
+    if (!scheduledClass)
+      throw new NotFoundError("CLASS_NOT_FOUND", "Class not found");
+    if (scheduledClass.bookedMembers.some((m: any) => m.uid.toString() === uid.toString()))
+      throw new ConflictError("CLASS_ALREADY_BOOKED", "You have already booked this class");
+    await BookingsService.assertDropInAllowed(scheduledClass, uid);
+    return { price: scheduledClass.cid.price };
   }
 
   static async bookDropIn(
@@ -1890,16 +1878,6 @@ export class BookingsService {
     }
     if (!member)
       throw new NotFoundError("MEMBER_NOT_FOUND", "Member not found");
-    if ((scheduledClass.cid as any).category === "WORKSPACE")
-      throw new ConflictError(
-        "DROP_IN_ADMIN_ONLY",
-        "Open gym drop-ins can only be booked by staff",
-      );
-    if ((scheduledClass.cid as any).allowDropIn === false)
-      throw new ConflictError("DROP_IN_DISABLED", "Drop-ins are not allowed for this class");
-
-    // Members may book drop-ins until halfway through the session
-    assertMemberBookingWindow(scheduledClass);
     let price = scheduledClass.cid.price;
     if (promoCode) {
       const discountedPrice = await PromoCode.getDiscountedPrice(
@@ -1912,42 +1890,16 @@ export class BookingsService {
       price = discountedPrice;
     }
 
-    // Enforce Waitlist Reservations
-    let userHasReservation = null;
-    {
-      const activeReservationsCount = await Reservation.countDocuments({
-        sessionId: scheduledClass._id,
-        status: "ACTIVE"
+    const recordUnfulfilled = async (cause: unknown) =>
+      PaymentsService.recordUnfulfilledPayment({
+        uid,
+        amount: price,
+        merchantReferenceId,
+        purpose: "DROPIN",
+        cause,
+        scid,
+        locationId: await resolveSessionPaymentLocationId(scheduledClass),
       });
-      userHasReservation = await Reservation.findOne({
-        sessionId: scheduledClass._id,
-        userId: new Types.ObjectId(uid),
-        status: "ACTIVE"
-      });
-      
-      const publicSlots = scheduledClass.availableSlots - activeReservationsCount;
-      if (publicSlots <= 0 && !userHasReservation) {
-        const expiredReservation = await Reservation.findOne({
-          sessionId: scheduledClass._id,
-          userId: new Types.ObjectId(uid),
-          status: "EXPIRED"
-        });
-        if (expiredReservation) {
-          throw new ForbiddenError("RESERVATION_EXPIRED", "Your reservation window has expired. The spot has been passed to the next person.");
-        }
-
-        const waitingEntry = await WaitlistEntry.findOne({
-          sessionId: scheduledClass._id,
-          userId: new Types.ObjectId(uid),
-          status: "WAITING"
-        });
-        if (waitingEntry) {
-          throw new ForbiddenError("STILL_WAITING", "You are currently on the waitlist. We will notify you when it is your turn.");
-        }
-
-        throw new ForbiddenError("SPOT_RESERVED", "Available spots are currently reserved for waitlisted members. Please join the waitlist.");
-      }
-    }
 
     // Idempotent: already booked for this class → success no-op
     const alreadyBooked = member.bookings?.some(
@@ -1957,15 +1909,44 @@ export class BookingsService {
       logger.info(
         `Drop-in idempotent no-op: uid=${uid} already booked scid=${scid}`,
       );
+      await recordUnfulfilled({ code: "ALREADY_BOOKED" });
       return;
     }
 
+    // The member has already paid by now, so a refusal must leave a record
+    try {
+      await BookingsService.assertDropInAllowed(scheduledClass, uid);
+      const usedEarlierPayment = await BookingsService.fulfilDropIn(
+        uid,
+        scid,
+        merchantReferenceId,
+        price,
+        scheduledClass,
+      );
+      // The app reuses one reference per class, so this may be a second charge
+      if (usedEarlierPayment) await recordUnfulfilled({ code: "DUPLICATE_PAYMENT" });
+    } catch (err) {
+      await recordUnfulfilled(err);
+      // A parallel confirm of the same payment may have just booked it
+      if (await Member.exists({ uid, "bookings.scid": scid })) return;
+      throw err;
+    }
+  }
+
+  private static async fulfilDropIn(
+    uid: string,
+    scid: string,
+    merchantReferenceId: string,
+    price: number,
+    scheduledClass: any,
+  ): Promise<boolean> {
     // Idempotent: payment already saved for this merchant ref → finish booking only
     const existingPayment =
       await PaymentsService.findPaymentByMerchantReference(
         merchantReferenceId,
         "DROPIN",
         30,
+        { uid, scid },
       );
     if (existingPayment) {
       logger.info(
@@ -1976,9 +1957,8 @@ export class BookingsService {
         scid,
         existingPayment,
         scheduledClass,
-        userHasReservation,
       );
-      return;
+      return true;
     }
 
     let orderId: string;
@@ -1993,6 +1973,7 @@ export class BookingsService {
           merchantReferenceId,
           "DROPIN",
           30,
+          { uid, scid },
         );
         if (recorded) {
           await BookingsService.completeDropInFromExistingPayment(
@@ -2000,9 +1981,8 @@ export class BookingsService {
             scid,
             recorded,
             scheduledClass,
-            userHasReservation,
           );
-          return;
+          return true;
         }
       }
       throw err;
@@ -2011,11 +1991,15 @@ export class BookingsService {
     const scId = new Types.ObjectId(scid);
     const resolvedLocationId =
       await resolveSessionPaymentLocationId(scheduledClass as any);
+    let savedPayment: IPayment | undefined;
     await runInTransaction(async (session: ClientSession) => {
+      savedPayment = undefined; // the transaction may be retried
       // Re-check inside txn in case a concurrent confirm already saved payment
       const recentCutoff = new Date(Date.now() - 30 * 60 * 1000);
       const racePayment = await Payment.findOne({
         merchantReferenceId,
+        uid,
+        scid: scId,
         purpose: "DROPIN",
         isRefunded: { $ne: true },
         paymentTime: { $gte: recentCutoff },
@@ -2028,6 +2012,7 @@ export class BookingsService {
           session,
         );
         await ScheduledClass.bookMember(scid, uid, "Drop In", session);
+        await WaitlistService.markBooked(scid, uid, session);
         return;
       }
 
@@ -2054,19 +2039,11 @@ export class BookingsService {
         session,
       );
       await ScheduledClass.bookMember(scid, uid, "Drop In", session);
-      await sendPaymentToRentalSystem(payment);
-
-      // If user had a reservation, mark it COMPLETED
-      if (userHasReservation) {
-        userHasReservation.status = "COMPLETED";
-        await userHasReservation.save({ session });
-        await WaitlistEntry.updateOne(
-          { sessionId: scheduledClass._id, userId: new Types.ObjectId(uid), status: "NOTIFIED" },
-          { status: "BOOKED" },
-          { session }
-        );
-      }
+      await WaitlistService.markBooked(scid, uid, session);
+      savedPayment = payment;
     });
+    if (savedPayment) syncPaymentToErp(savedPayment);
+    return false;
   }
 
   // Non user services
@@ -2395,14 +2372,10 @@ export class BookingsService {
 
     await ScheduledClass.addMemberToWaitlistOverride(scid, resolvedUserId);
 
-    const count = await WaitlistEntry.countDocuments({
-      sessionId: new Types.ObjectId(scid),
-      status: { $in: ["WAITING", "NOTIFIED"] },
-    });
     const entry = new WaitlistEntry({
       sessionId: new Types.ObjectId(scid),
       userId: new Types.ObjectId(resolvedUserId),
-      position: count + 1,
+      position: await WaitlistService.nextPosition(scid),
       status: "WAITING",
       isManual: true,
     });

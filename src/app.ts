@@ -11,6 +11,7 @@ import { normalizeToApiError } from "./utils/error-messages";
 import { defaultLimiter } from "./config/rateLimiter";
 import logger from "./config/logger";
 import { getRequestContext } from "./utils/requestContext";
+import { extractAppVersion } from "./middlewares/appVersion.middleware";
 import { specs, swaggerUi } from "./config/swagger";
 import cors from "cors";
 import { CORS_ORIGINS } from "./config/corsOrigins";
@@ -38,7 +39,10 @@ app.use(
 app.use(cookieParser());
 // Sanitize request logging — never log passwords, tokens, or auth headers
 app.use((req: Request, res: Response, next: NextFunction) => {
-  logger.info("Route accessed:", getRequestContext(req, { includeHeaders: false }));
+  logger.info("Route accessed:", {
+    ...getRequestContext(req, { includeHeaders: false }),
+    appVersion: extractAppVersion(req),
+  });
   next();
 });
 

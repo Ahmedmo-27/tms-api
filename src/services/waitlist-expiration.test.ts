@@ -32,6 +32,7 @@ jest.mock("../config/logger", () => ({
 describe("WaitlistService.expireReservations", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    jest.spyOn(WaitlistService, "offerFreedSpots").mockResolvedValue(undefined);
   });
 
   it("finds expired active reservations, marks them EXPIRED, updates waitlist entry, and triggers processWaitlist", async () => {
@@ -109,6 +110,7 @@ describe("WaitlistService.expireReservations", () => {
     });
     expect(WaitlistEntry.updateOne).not.toHaveBeenCalled();
     expect(processWaitlistSpy).not.toHaveBeenCalled();
+    expect(WaitlistService.offerFreedSpots).toHaveBeenCalledTimes(1);
   });
 
   it("logs an error if an exception occurs during expiration processing", async () => {

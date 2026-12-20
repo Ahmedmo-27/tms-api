@@ -7,6 +7,7 @@ import {
   getSchedule,
   attendClass,
   bookDropIn,
+  checkDropIn,
   cancelDropIn,
   subToWaitingList,
 } from "../controllers/client/class-controller";
@@ -38,6 +39,7 @@ import {
   chooseMyCheckIn,
 } from "../controllers/client/checkin-controller";import { mobileMemberPackagePacing } from "../middlewares/mobileMemberPacing";
 import { cacheResponse } from "../middlewares/cacheResponse";
+import { memberSpotAvailability } from "../middlewares/memberSpotAvailability";
 import {
   CacheTags,
   actorOf,
@@ -103,6 +105,12 @@ memberRoutes.post(
   authenticateUser,
   authorizeUser([...memberOrPending]),
   bookClass
+);
+memberRoutes.get(
+  "/dropIn/:scid/check",
+  authenticateUser,
+  authorizeUser([...memberOrPending]),
+  checkDropIn
 );
 memberRoutes.post(
   "/dropIn",
@@ -210,6 +218,7 @@ memberRoutes.get(
   "/schedule",
   authenticateUser,
   authorizeUser([...memberOrPending]),
+  memberSpotAvailability,
   scheduleCache,
   getSchedule
 );
