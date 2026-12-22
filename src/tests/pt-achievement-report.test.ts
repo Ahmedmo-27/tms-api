@@ -298,6 +298,61 @@ describe("PT Achievement Report", () => {
       expect(onlineReport.totals.activeClients).toBe(1);
       expect(onlineReport.totals.remainingSessions).toBe(5);
     });
+
+    it("shows each payment's own package when a member renewed the same package", async () => {
+      const coachId = new Types.ObjectId();
+      const pkgId = new Types.ObjectId();
+      const uid = new Types.ObjectId();
+
+      (Coach.find as jest.Mock).mockReturnValue(chainable([{ _id: coachId, coachName: "Nour" }]));
+      (Package.find as jest.Mock).mockReturnValue(
+        chainable([{ _id: pkgId, name: "24 Personal Training with Nour", numberOfSessions: 24, coachId }]),
+      );
+      (DeductionLog.find as jest.Mock).mockReturnValue(chainable([]));
+      (User.find as jest.Mock).mockReturnValue(chainable([{ _id: uid, name: "Renewing Member" }]));
+      (Payment.find as jest.Mock).mockReturnValue(
+        chainable([
+          { _id: new Types.ObjectId(), pkgId, uid, amount: 12000, paymentTime: new Date("2026-10-07T07:42:00Z") },
+          { _id: new Types.ObjectId(), pkgId, uid, amount: 12000, paymentTime: new Date("2026-12-16T10:17:00Z") },
+        ]),
+      );
+      const entry = (start: string, end: string, status: string, remainingClasses: number) => ({
+        _id: new Types.ObjectId(),
+        pkgId,
+        pkgStartDate: new Date(start),
+        pkgEndDate: new Date(end),
+        status,
+        remainingClasses,
+      });
+      (Member.find as jest.Mock)
+        .mockReturnValueOnce(chainable([])) // scan members
+        .mockReturnValueOnce(chainable([])) // active members
+        .mockReturnValueOnce(
+          chainable([
+            {
+              uid,
+              packages: [
+                entry("2026-03-29T12:00:00Z", "2026-06-30T12:00:00Z", "EXPIRED", 3),
+                entry("2026-10-07T12:00:00Z", "2026-12-21T12:00:00Z", "EXPIRED", 0),
+                entry("2026-12-16T12:00:00Z", "2027-03-03T12:00:00Z", "ACTIVE", 22),
+              ],
+            },
+          ]),
+        );
+
+      const report = await PtAchievementService.getReport({
+        filterType: "date",
+        startDate: "2026-10-01",
+        endDate: "2026-12-31",
+        ptType: "mindspace",
+        coachId: coachId.toString(),
+      });
+
+      // Newest payment first.
+      expect(
+        report.selectedCoach?.boughtPackages.map((b) => [b.packageStatus, b.remainingSessions]),
+      ).toEqual([["ACTIVE", 22], ["EXPIRED", 0]]);
+    });
   });
 
   describe("admin GET /admin/pt-achievement", () => {

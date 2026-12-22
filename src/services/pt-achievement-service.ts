@@ -606,8 +606,17 @@ export class PtAchievementService {
           const u = uidStr ? userMap.get(uidStr) : null;
           const pkgDoc = payment.pkgId ? ptPkgMap.get(payment.pkgId.toString()) : null;
           const memberDoc = uidStr ? payingMemberMap.get(uidStr) : null;
+          // Renewals repeat the same pkgId, so take the entry that started closest to this payment.
+          const gapFromPayment = (p: any) =>
+            Math.abs(new Date(p.pkgStartDate).getTime() - new Date(payment.paymentTime).getTime());
           const memberPkg = memberDoc && payment.pkgId
-            ? memberDoc.packages.find((p: any) => p.pkgId?.toString() === payment.pkgId?.toString())
+            ? memberDoc.packages
+                .filter((p: any) => p.pkgId?.toString() === payment.pkgId.toString())
+                .reduce(
+                  (closest: any, p: any) =>
+                    !closest || gapFromPayment(p) < gapFromPayment(closest) ? p : closest,
+                  null,
+                )
             : null;
 
           boughtPackageItems.push({
