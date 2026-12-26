@@ -4,7 +4,8 @@ import path from "path";
 dotenv.config({ path: path.join(__dirname, "../../dev.env") });
 
 import nodemailer from "nodemailer";
-import { Resend } from "resend";
+import { sendTransactionalEmail } from "../services/brevo-mail-service";
+import { getTicketEmailSender } from "../services/email-service";
 
 async function main() {
   const targetEmail = "ahmedmostafa.swe1@gmail.com";
@@ -71,25 +72,21 @@ async function main() {
     </div>
   `;
 
-  // Try Resend first if key is configured
-  const resendApiKey = process.env.RESEND_API_KEY;
-  if (resendApiKey && resendApiKey !== "FILL_IN") {
+  // Try Brevo first if key is configured
+  const apiKey = process.env.BREVO_API_KEY;
+  if (apiKey && apiKey !== "FILL_IN") {
     try {
-      console.log("Attempting dispatch via Resend...");
-      const resend = new Resend(resendApiKey);
-      const res = await resend.emails.send({
-        from: `The Mind Space <admin@the-mind-space.com>`,
+      console.log("Attempting dispatch via Brevo...");
+      await sendTransactionalEmail({
+        sender: getTicketEmailSender(),
         to: targetEmail,
         subject,
-        html,
+        htmlContent: html,
       });
-      console.log("Resend response:", res);
-      if (!res.error) {
-        console.log("Test email successfully sent via Resend!");
-        return;
-      }
+      console.log("Test email successfully sent via Brevo!");
+      return;
     } catch (err: any) {
-      console.warn("Resend failed:", err.message);
+      console.warn("Brevo failed:", err.message);
     }
   }
 

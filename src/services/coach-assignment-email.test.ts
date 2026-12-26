@@ -2,14 +2,15 @@ import { Types } from "mongoose";
 import Package from "../models/package";
 import { SubscriptionsService } from "./subscriptions-service";
 import {
+  sendPasswordResetEmail,
   sendPtPackageRenewalCoachEmail,
   TICKET_EMAIL_SENDER_ADDRESS,
 } from "./email-service";
 
-const mockResendSend = jest.fn();
-jest.mock("resend", () => ({
-  Resend: jest.fn().mockImplementation(() => ({
-    emails: { send: mockResendSend },
+const mockBrevoSend = jest.fn();
+jest.mock("@getbrevo/brevo", () => ({
+  BrevoClient: jest.fn().mockImplementation(() => ({
+    transactionalEmails: { sendTransacEmail: mockBrevoSend },
   })),
 }));
 
@@ -22,6 +23,43 @@ jest.mock("nodemailer", () => ({
     })),
   },
 }));
+
+describe("sendPasswordResetEmail", () => {
+  const originalEnv = process.env;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    process.env = { ...originalEnv, BREVO_API_KEY: "mock_key" };
+    delete process.env.TICKET_SENDER_EMAIL;
+    delete process.env.TICKET_SENDER_NAME;
+  });
+
+  afterAll(() => {
+    process.env = originalEnv;
+  });
+
+  it("sends the code through Brevo from the-mind-space.com", async () => {
+    mockBrevoSend.mockResolvedValue({});
+
+    await sendPasswordResetEmail("member@example.com", "012345");
+
+    expect(mockBrevoSend).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sender: { email: "admin@the-mind-space.com", name: "The Mind Space" },
+        to: [{ email: "member@example.com" }],
+        htmlContent: expect.stringContaining("012345"),
+      })
+    );
+  });
+
+  it("reports a failure when Brevo rejects the email", async () => {
+    mockBrevoSend.mockRejectedValue(new Error("rejected"));
+
+    await expect(
+      sendPasswordResetEmail("member@example.com", "012345")
+    ).rejects.toThrow("Failed to send password reset email");
+  });
+});
 
 describe("PT renewal detection and coach email dispatch", () => {
   const originalEnv = process.env;
@@ -131,9 +169,9 @@ describe("PT renewal detection and coach email dispatch", () => {
       expect(TICKET_EMAIL_SENDER_ADDRESS).toBe("admin@the-mind-space.com");
     });
 
-    it("sends a new-client assignment email via Resend when isRenewal is false", async () => {
-      process.env.RESEND_API_KEY = "re_live_mock_key";
-      mockResendSend.mockResolvedValue({ error: null });
+    it("sends a new-client assignment email via Brevo when isRenewal is false", async () => {
+      process.env.BREVO_API_KEY = "mock_key";
+      mockBrevoSend.mockResolvedValue({});
 
       const ok = await sendPtPackageRenewalCoachEmail({
         coachEmail: "coach@example.com",
@@ -147,17 +185,17 @@ describe("PT renewal detection and coach email dispatch", () => {
       });
 
       expect(ok).toBe(true);
-      expect(mockResendSend).toHaveBeenCalledWith(
+      expect(mockBrevoSend).toHaveBeenCalledWith(
         expect.objectContaining({
-          to: "coach@example.com",
+          to: [{ email: "coach@example.com" }],
           subject: "[TMS] New PT Client Assigned: Jane Doe (PT 12 Sessions)",
-          html: expect.stringContaining("New Personal Training Client"),
+          htmlContent: expect.stringContaining("New Personal Training Client"),
         })
       );
     });
 
-    it("sends a renewal email via Gmail SMTP fallback when RESEND_API_KEY is FILL_IN", async () => {
-      process.env.RESEND_API_KEY = "FILL_IN";
+    it("sends a renewal email via Gmail SMTP fallback when BREVO_API_KEY is FILL_IN", async () => {
+      process.env.BREVO_API_KEY = "FILL_IN";
       process.env.MAIL_USER = "tms@gmail.com";
       process.env.MAIL_APP_PASSWORD = "app-password";
       mockSendMail.mockResolvedValue({ accepted: ["coach@example.com"] });
