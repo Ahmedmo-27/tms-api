@@ -49,7 +49,7 @@ The **TMS API** is an enterprise-grade Express.js REST API written in TypeScript
 | Real-time WebSockets | Socket.io | `^4.8.3` |
 | Authentication | JSON Web Tokens (`jsonwebtoken`) + `bcryptjs` | JWT 30-day multi-device session tracking |
 | Push Notifications | Firebase Admin SDK | `^13.4.0` (FCM v1 HTTP) |
-| Transactional & Marketing Email | Resend / Brevo (`@getbrevo/brevo`) | `^6.0.2` / `^5.0.4` |
+| Transactional & Marketing Email | Brevo (`@getbrevo/brevo`) | `^5.0.4` |
 | Inbound Email Sync | `imap-simple` + `mailparser` | Gmail IMAP worker |
 | Structured Logging | Winston | `^3.17.0` |
 | API Documentation | Swagger (OpenAPI 3.0) | `swagger-jsdoc` + `swagger-ui-express` |
@@ -76,7 +76,7 @@ flowchart TD
     Services --> DB[(MongoDB Database via Mongoose)]
     Services --> Sockets[Socket.io Broadcast: SUCCESS-SCAN / FAILED-SCAN]
     Services --> FCM[Firebase Cloud Messaging Engine]
-    Services --> Mailer[Brevo / Resend Mail API]
+    Services --> Mailer[Brevo Mail API]
     
     Controller -->|Success| SuccessResp[SuccessResponse.send 200/201]
     Controller -->|Throws ApiError| ErrMid[Global Error Middleware: ApiError.handle]
@@ -106,11 +106,7 @@ MONGO_URI=mongodb+srv://<user>:<password>@<cluster>.mongodb.net/tms?retryWrites=
 # Security & JWT
 JWT_SECRET=your_super_secret_jwt_key_here
 
-# Outbound Email (Resend - System/Password Reset)
-RESEND_API_KEY=re_xxxxxxxxxxxxxxxxxxxx
-EMAIL_USER=support@themindspace.com
-
-# Outbound Email (Brevo - Dashboard Communications)
+# Outbound Email (Brevo - password reset, tickets, PT renewals, dashboard mail)
 BREVO_API_KEY=xkeysib-xxxxxxxxxxxxxxxxxxxxxxxx
 MAIL_FROM_NAME="The Mind Space"
 MAIL_FROM_ADDRESS=notifications@themindspace.com

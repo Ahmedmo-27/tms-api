@@ -1,7 +1,7 @@
 import { InternalError } from "../core/ApiError";
 import logger from "../config/logger";
-import { Resend } from "resend";
 import nodemailer from "nodemailer";
+import { sendTransactionalEmail } from "./brevo-mail-service";
 import User from "../models/user";
 import Location from "../models/location";
 import { Types } from "mongoose";
@@ -10,16 +10,12 @@ export const sendPasswordResetEmail = async (
   email: string,
   resetCode: string
 ) => {
-  const resend = new Resend(process.env.RESEND_API_KEY);
-
   try {
-    const user = process.env.EMAIL_USER;
-    if(!user) throw new InternalError("EMAIL_USER_NOT_DEFINED", "EMAIL_USER is not defined in environment variables")    
-    const { data, error } = await resend.emails.send({
-      from: user, // must be a verified domain or sender in Resend
+    await sendTransactionalEmail({
+      sender: getTicketEmailSender(),
       to: email,
       subject: "Password Reset Request",
-      html: `
+      htmlContent: `
         <div style="font-family: Arial, sans-serif; text-align: center; padding: 20px;">
           <h1>Password Reset Code</h1>
           <p>Please use the code below to reset your password:</p>
@@ -31,18 +27,12 @@ export const sendPasswordResetEmail = async (
       `,
     });
 
-    if (error) {
-      logger.error("Error sending password reset email", {
-        error,
-        email,
-      });
-      throw new InternalError("SMTP_ERROR", "Failed to send password reset email");
-    }
-
     logger.info(`Password reset email sent to ${email}`);
-    return data;
   } catch (err) {
-    logger.error("Resend exception", { error: (err as Error).message });
+    logger.error("Error sending password reset email", {
+      error: (err as Error).message,
+      email,
+    });
     throw new InternalError("SMTP_ERROR", "Failed to send password reset email");
   }
 };
@@ -59,10 +49,10 @@ const escapeHtml = (s: string): string =>
 export const TICKET_EMAIL_SENDER_NAME = "The Mind Space";
 export const TICKET_EMAIL_SENDER_ADDRESS = "admin@the-mind-space.com";
 
-export function getTicketEmailSender(): string {
-  const senderName = process.env.TICKET_SENDER_NAME || TICKET_EMAIL_SENDER_NAME;
-  const senderEmail = process.env.TICKET_SENDER_EMAIL || TICKET_EMAIL_SENDER_ADDRESS;
-  return `${senderName} <${senderEmail}>`;
+export function getTicketEmailSender(): { name: string; email: string } {
+  const name = process.env.TICKET_SENDER_NAME || TICKET_EMAIL_SENDER_NAME;
+  const email = process.env.TICKET_SENDER_EMAIL || TICKET_EMAIL_SENDER_ADDRESS;
+  return { name, email };
 }
 
 // Best-effort confirmation email for a submitted support ticket.
@@ -73,7 +63,7 @@ export const sendTicketConfirmationEmail = async (
   name: string,
   category: string
 ) => {
-  const apiKey = process.env.RESEND_API_KEY;
+  const apiKey = process.env.BREVO_API_KEY;
 
   if (!apiKey || apiKey === "FILL_IN") {
     logger.info("Skipping ticket confirmation email - email not configured");
@@ -83,12 +73,11 @@ export const sendTicketConfirmationEmail = async (
   const fromSender = getTicketEmailSender();
 
   try {
-    const resend = new Resend(apiKey);
-    const { error } = await resend.emails.send({
-      from: fromSender,
+    await sendTransactionalEmail({
+      sender: fromSender,
       to: email,
       subject: "We received your request - The Mind Space",
-      html: `
+      htmlContent: `
         <div style="font-family: Arial, sans-serif; padding: 20px; color: #1a1a1a;">
           <h2>Hi ${escapeHtml(name)},</h2>
           <p>Thanks for reaching out. We've received your request about
@@ -97,14 +86,11 @@ export const sendTicketConfirmationEmail = async (
         </div>
       `,
     });
-    if (error) {
-      logger.error("Error sending ticket confirmation email", { error, email });
-      return;
-    }
     logger.info(`Ticket confirmation email sent to ${email}`);
   } catch (err) {
-    logger.error("Resend exception (ticket confirmation)", {
+    logger.error("Error sending ticket confirmation email", {
       error: (err as Error).message,
+      email,
     });
   }
 };
@@ -220,7 +206,7 @@ function renderManagementTicketEmailHtml(
 export const sendNewTicketManagementNotificationEmail = async (
   ticket: NewTicketNotificationData
 ) => {
-  const apiKey = process.env.RESEND_API_KEY;
+  const apiKey = process.env.BREVO_API_KEY;
 
   if (!apiKey || apiKey === "FILL_IN") {
     logger.info("Skipping management ticket notification email - email not configured");
@@ -302,7 +288,6 @@ export const sendNewTicketManagementNotificationEmail = async (
     }
 
     // 4. Send emails to management users
-    const resend = new Resend(apiKey);
     const subject = `[New Ticket] ${ticket.category} - ${ticket.name}`;
 
     const results = await Promise.allSettled(
@@ -314,20 +299,12 @@ export const sendNewTicketManagementNotificationEmail = async (
           formattedDate,
           ticketIdStr
         );
-        const { error } = await resend.emails.send({
-          from: fromSender,
+        await sendTransactionalEmail({
+          sender: fromSender,
           to: recipient.email,
           subject,
-          html,
+          htmlContent: html,
         });
-        if (error) {
-          logger.error("Error sending new ticket email to management user", {
-            error,
-            email: recipient.email,
-            ticketId: ticketIdStr,
-          });
-          throw error;
-        }
         logger.info(
           `New ticket notification email sent to management user: ${recipient.email}`
         );
@@ -343,7 +320,7 @@ export const sendNewTicketManagementNotificationEmail = async (
       }
     );
   } catch (err) {
-    logger.error("Resend exception (management ticket notification)", {
+    logger.error("Error sending management ticket notification", {
       ticketId: ticketIdStr,
       error: (err as Error).message,
     });
@@ -423,7 +400,7 @@ function renderPtPackageRenewalEmailHtml(
 }
 
 // Sends an email notification to the coach when a member renews their PT package.
-// Supports Resend (prod) and Nodemailer Gmail SMTP fallback (dev).
+// Supports Brevo (prod) and Nodemailer Gmail SMTP fallback (dev).
 // Skips silently if email service is unconfigured and catches errors gracefully.
 export const sendPtPackageRenewalCoachEmail = async (
   data: PtPackageRenewalNotificationData
@@ -461,35 +438,26 @@ export const sendPtPackageRenewalCoachEmail = async (
     : `[TMS] New PT Client Assigned: ${data.memberName} (${data.packageName})`;
   const html = renderPtPackageRenewalEmailHtml(data, formattedDate);
 
-  const resendApiKey = process.env.RESEND_API_KEY;
-  if (resendApiKey && resendApiKey !== "FILL_IN") {
+  const apiKey = process.env.BREVO_API_KEY;
+  if (apiKey && apiKey !== "FILL_IN") {
     try {
-      const resend = new Resend(resendApiKey);
-      const { error } = await resend.emails.send({
-        from: fromSender,
+      await sendTransactionalEmail({
+        sender: fromSender,
         to: normalizedEmail,
         subject,
-        html,
+        htmlContent: html,
       });
 
-      if (error) {
-        logger.error("Error sending PT package renewal coach email via Resend", {
-          error,
-          coachEmail: normalizedEmail,
-          memberName: data.memberName,
-        });
-        return false;
-      }
-
-      logger.info(`PT package renewal email sent to coach via Resend: ${normalizedEmail}`, {
+      logger.info(`PT package renewal email sent to coach via Brevo: ${normalizedEmail}`, {
         coachName: data.coachName,
         memberName: data.memberName,
         packageName: data.packageName,
       });
       return true;
     } catch (err) {
-      logger.error("Resend exception (PT package renewal coach email)", {
+      logger.error("Error sending PT package renewal coach email via Brevo", {
         coachEmail: normalizedEmail,
+        memberName: data.memberName,
         error: (err as Error).message,
       });
       return false;

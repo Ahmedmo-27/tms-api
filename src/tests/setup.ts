@@ -41,7 +41,7 @@ const ENV_DEFAULTS: Record<string, string> = {
   EGYGAP_ERP_BASE_URL: "http://127.0.0.1:9",
   EGYGAP_ERP_LOGIN_URL: "http://127.0.0.1:9/login",
   EGYGAP_ERP_SALES_URL: "http://127.0.0.1:9/sales",
-  RESEND_API_KEY: "re_test_key_not_real",
+  BREVO_API_KEY: "test-brevo-key-not-real",
   EXPOSED_PAYMENTS_API_KEY: "test-exposed-api-key",
   MAIL_USER: "jest@example.test",
   MAIL_APP_PASSWORD: "jest-mail-password",
