@@ -41,7 +41,7 @@ const coachRead = (ttlMs: number, ...extra: string[]) =>
   });
 
 const coachWrite = (...extra: string[]) =>
-  invalidateCache((req) => [coachTag(req), ...extra]);
+  invalidateCache((req) => [coachTag(req), CacheTags.staff, ...extra]);
 
 router.post("/auth/login", loginLimiter, coachLogin);
 router.get(

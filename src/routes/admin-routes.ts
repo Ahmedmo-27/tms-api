@@ -178,6 +178,7 @@ import {
   getUnreadCount,
   markEmailAsRead,
   markAllEmailsRead,
+  getEmail,
 } from "../controllers/admin/mail-controller";
 import {
   getCurrentHourSlot,
@@ -194,10 +195,16 @@ import {
 } from "../controllers/admin/sheet-controller";
 import { getPtAchievementReport } from "../controllers/admin/pt-achievement-controller";
 import { clearFinanceCache } from "../services/finance-service";
-import { cacheResponse, invalidateCache } from "../middlewares/cacheResponse";
+import {
+  cacheResponse,
+  invalidateCache,
+  invalidateStaffReads,
+} from "../middlewares/cacheResponse";
 import { CacheTags } from "../cache/response-cache";
 
 const adminRoutes = express.Router();
+
+adminRoutes.use(invalidateStaffReads);
 
 const HOT = 20_000;
 const LIST = 30_000;
@@ -205,7 +212,7 @@ const REF = 60_000;
 const SHORT = 15_000;
 
 const adminRead = (ttlMs: number, ...tags: string[]) =>
-  cacheResponse({ ttlMs, scope: "user", tags });
+  cacheResponse({ ttlMs, scope: "user", tags: [...tags, CacheTags.staff] });
 
 /** Drops the finance service map and the HTTP finance entries after a money write. */
 function bustFinanceCache(
@@ -286,14 +293,14 @@ adminRoutes.post(
   "/users",
   authenticateUser,
   authorizeUser(["management", "branch_admin"]),
-  invalidateCache([CacheTags.users]),
+  invalidateCache([CacheTags.users, CacheTags.members]),
   createUser
 );
 adminRoutes.patch(
   "/users/:id",
   authenticateUser,
   authorizeUser(["management", "branch_admin"]),
-  invalidateCache([CacheTags.users]),
+  invalidateCache([CacheTags.users, CacheTags.members]),
   updateUser
 );
 adminRoutes.delete(
@@ -330,7 +337,7 @@ adminRoutes.delete(
   "/schedule/:scid",
   authenticateUser,
   authorizeUser(["management", "branch_admin"]),
-  invalidateCache([CacheTags.schedule, CacheTags.bookings]),
+  invalidateCache([CacheTags.schedule, CacheTags.bookings, CacheTags.members]),
   cancelClass
 );
 adminRoutes.patch(
@@ -344,7 +351,7 @@ adminRoutes.post(
   "/schedule/:scid/confirm-attendance",
   authenticateUser,
   authorizeUser(["management", "branch_admin"]),
-  invalidateCache([CacheTags.schedule, CacheTags.attendance]),
+  invalidateCache([CacheTags.schedule, CacheTags.attendance, CacheTags.members]),
   confirmClassAttendance
 );
 adminRoutes.get(
@@ -404,14 +411,14 @@ adminRoutes.post(
   "/book",
   authenticateUser,
   authorizeUser(["management", "branch_admin"]),
-  invalidateCache([CacheTags.schedule, CacheTags.bookings]),
+  invalidateCache([CacheTags.schedule, CacheTags.bookings, CacheTags.members]),
   bookClass
 );
 adminRoutes.delete(
   "/cancel",
   authenticateUser,
   authorizeUser(["management", "branch_admin"]),
-  invalidateCache([CacheTags.schedule, CacheTags.bookings]),
+  invalidateCache([CacheTags.schedule, CacheTags.bookings, CacheTags.members]),
   cancelBooking
 );
 
@@ -427,7 +434,7 @@ adminRoutes.post(
   "/bookings/waitlist",
   authenticateUser,
   authorizeUser(["management", "branch_admin"]),
-  invalidateCache([CacheTags.schedule, CacheTags.bookings]),
+  invalidateCache([CacheTags.schedule, CacheTags.bookings, CacheTags.members]),
   overrideAddToWaitlist
 );
 
@@ -435,7 +442,7 @@ adminRoutes.delete(
   "/bookings/waitlist",
   authenticateUser,
   authorizeUser(["management", "branch_admin"]),
-  invalidateCache([CacheTags.schedule, CacheTags.bookings]),
+  invalidateCache([CacheTags.schedule, CacheTags.bookings, CacheTags.members]),
   overrideRemoveFromWaitlist
 );
 
@@ -443,7 +450,7 @@ adminRoutes.post(
   "/bookings/waitlist/promote",
   authenticateUser,
   authorizeUser(["management", "branch_admin"]),
-  invalidateCache([CacheTags.schedule, CacheTags.bookings]),
+  invalidateCache([CacheTags.schedule, CacheTags.bookings, CacheTags.members]),
   promoteFromWaitlist
 );
 
@@ -451,7 +458,7 @@ adminRoutes.post(
   "/attendance/manual",
   authenticateUser,
   authorizeUser(["management", "branch_admin"]),
-  invalidateCache([CacheTags.attendance, CacheTags.schedule]),
+  invalidateCache([CacheTags.attendance, CacheTags.schedule, CacheTags.members]),
   manualRecordMemberAttendance
 );
 
@@ -459,7 +466,7 @@ adminRoutes.delete(
   "/attendance/manual",
   authenticateUser,
   authorizeUser(["management", "branch_admin"]),
-  invalidateCache([CacheTags.attendance, CacheTags.schedule]),
+  invalidateCache([CacheTags.attendance, CacheTags.schedule, CacheTags.members]),
   manualRemoveMemberAttendance
 );
 
@@ -467,7 +474,7 @@ adminRoutes.delete(
   "/attendance/failed-scan",
   authenticateUser,
   authorizeUser(["management", "branch_admin"]),
-  invalidateCache([CacheTags.attendance]),
+  invalidateCache([CacheTags.attendance, CacheTags.members]),
   removeFailedScan
 );
 
@@ -476,7 +483,7 @@ adminRoutes.post(
   "/checkin/scan",
   authenticateUser,
   authorizeUser(["management", "branch_admin"]),
-  invalidateCache([CacheTags.attendance, CacheTags.schedule]),
+  invalidateCache([CacheTags.attendance, CacheTags.schedule, CacheTags.members]),
   scanAccessCard
 );
 adminRoutes.get(
@@ -489,7 +496,7 @@ adminRoutes.post(
   "/checkin/entries/:id/resolve",
   authenticateUser,
   authorizeUser(["management", "branch_admin"]),
-  invalidateCache([CacheTags.attendance, CacheTags.schedule]),
+  invalidateCache([CacheTags.attendance, CacheTags.schedule, CacheTags.members]),
   resolveCardEntry
 );
 adminRoutes.post(
@@ -570,7 +577,7 @@ adminRoutes.post(
   "/bookDropIn",
   authenticateUser,
   authorizeUser(["management", "branch_admin"]),
-  invalidateCache([CacheTags.schedule, CacheTags.bookings]),
+  invalidateCache([CacheTags.schedule, CacheTags.bookings, CacheTags.members, CacheTags.payments]),
   bookDropIn
 );
 
@@ -602,7 +609,12 @@ adminRoutes.post(
   "/openGym/memberDropIn",
   authenticateUser,
   authorizeUser(["management", "branch_admin"]),
-  invalidateCache([CacheTags.attendance, CacheTags.schedule]),
+  invalidateCache([
+    CacheTags.attendance,
+    CacheTags.schedule,
+    CacheTags.members,
+    CacheTags.payments,
+  ]),
   recordOpenGymMemberDropIn
 );
 
@@ -610,7 +622,7 @@ adminRoutes.post(
   "/openGym/guestDropIn",
   authenticateUser,
   authorizeUser(["management", "branch_admin"]),
-  invalidateCache([CacheTags.attendance]),
+  invalidateCache([CacheTags.attendance, CacheTags.payments]),
   recordOpenGymGuestDropIn
 );
 
@@ -668,7 +680,7 @@ adminRoutes.post(
   "/pt/memberDropIn",
   authenticateUser,
   authorizeUser(["management", "branch_admin"]),
-  invalidateCache([CacheTags.attendance]),
+  invalidateCache([CacheTags.attendance, CacheTags.members, CacheTags.payments]),
   recordPtMemberDropIn
 );
 
@@ -676,7 +688,7 @@ adminRoutes.post(
   "/pt/guestDropIn",
   authenticateUser,
   authorizeUser(["management", "branch_admin"]),
-  invalidateCache([CacheTags.attendance]),
+  invalidateCache([CacheTags.attendance, CacheTags.payments]),
   recordPtGuestDropIn
 );
 
@@ -692,7 +704,7 @@ adminRoutes.post(
   "/pt/settle-session",
   authenticateUser,
   authorizeUser(["management", "branch_admin"]),
-  invalidateCache([CacheTags.attendance]),
+  invalidateCache([CacheTags.attendance, CacheTags.members, CacheTags.payments]),
   settleOwedPtSession
 );
 
@@ -724,7 +736,7 @@ adminRoutes.post(
   "/nonUserBooking/pay",
   authenticateUser,
   authorizeUser(["management", "branch_admin"]),
-  invalidateCache([CacheTags.nonUser, CacheTags.payments]),
+  invalidateCache([CacheTags.nonUser, CacheTags.payments, CacheTags.members]),
   saveNonUserPayment
 )
 
@@ -772,7 +784,12 @@ adminRoutes.post(
   "/nonUserBooking/walk-in",
   authenticateUser,
   authorizeUser(["management", "branch_admin"]),
-  invalidateCache([CacheTags.nonUser, CacheTags.schedule, CacheTags.attendance]),
+  invalidateCache([
+    CacheTags.nonUser,
+    CacheTags.schedule,
+    CacheTags.attendance,
+    CacheTags.payments,
+  ]),
   addWalkIn
 )
 
@@ -780,7 +797,7 @@ adminRoutes.post(
   "/nonUserPackage",
   authenticateUser,
   authorizeUser(["management", "branch_admin"]),
-  invalidateCache([CacheTags.nonUser, CacheTags.packages]),
+  invalidateCache([CacheTags.nonUser, CacheTags.packages, CacheTags.members, CacheTags.payments]),
   addNonUserPackage
 )
 
@@ -835,21 +852,26 @@ adminRoutes.post(
   "/member-packages",
   authenticateUser,
   authorizeUser(["management", "branch_admin"]),
-  invalidateCache([CacheTags.memberPackages, CacheTags.members]),
+  invalidateCache([
+    CacheTags.memberPackages,
+    CacheTags.members,
+    CacheTags.payments,
+    CacheTags.attendance,
+  ]),
   subMemberToPackage
 );
 adminRoutes.delete(
   "/member-packages",
   authenticateUser,
   authorizeUser(["management", "branch_admin"]),
-  invalidateCache([CacheTags.memberPackages, CacheTags.members]),
+  invalidateCache([CacheTags.memberPackages, CacheTags.members, CacheTags.payments]),
   unsubMemberFromPackage
 );
 adminRoutes.patch(
   "/member-packages/edit",
   authenticateUser,
   authorizeUser(["management", "branch_admin"]),
-  invalidateCache([CacheTags.memberPackages, CacheTags.members]),
+  invalidateCache([CacheTags.memberPackages, CacheTags.members, CacheTags.payments]),
   editMemberPackage
 );
 adminRoutes.patch(
@@ -863,7 +885,7 @@ adminRoutes.post(
   "/member-packages/previous-sessions",
   authenticateUser,
   authorizeUser(["management", "branch_admin"]),
-  invalidateCache([CacheTags.memberPackages, CacheTags.attendance]),
+  invalidateCache([CacheTags.memberPackages, CacheTags.attendance, CacheTags.members]),
   recordMemberPreviousSessions
 );
 adminRoutes.post(
@@ -1301,6 +1323,14 @@ adminRoutes.patch(
   authorizeUser(["management", "managing_coach", "mailer"]),
   invalidateCache([CacheTags.mail]),
   markAllEmailsRead
+);
+
+// After the fixed /mail/* reads, so they are not taken for an id.
+adminRoutes.get(
+  "/mail/:id",
+  authenticateUser,
+  authorizeUser(["management", "managing_coach", "mailer", "accountant"]),
+  getEmail
 );
 
 adminRoutes.patch(

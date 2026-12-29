@@ -1,4 +1,5 @@
 import { Request, Response } from "express";
+import { Types } from "mongoose";
 import EmailLog from "../../models/emailLog";
 import ReceivedEmail from "../../models/receivedEmail";
 import Member from "../../models/member";
@@ -192,6 +193,38 @@ export const getLogs = asyncHandler(async (req: Request, res: Response) => {
   }).send(res);
 });
 
+const SNIPPET_LENGTH = 160;
+
+/**
+ * One page of the inbox, newest first. The list view replaces the bodies with a
+ * short snippet; the reader loads the full message with getEmail.
+ */
+async function findInboxPage(query: any, skip: number, limit: number, listView: boolean) {
+  const page = ReceivedEmail.find(query).sort({ date: -1 }).skip(skip).limit(limit);
+  if (!listView) return page;
+  const emails = await page.select("-html").lean();
+  return emails.map(({ text, ...email }) => ({
+    ...email,
+    // Cut before collapsing spaces: a body can be very long.
+    snippet: (text ?? "").slice(0, SNIPPET_LENGTH * 10).replace(/\s+/g, " ").trim().slice(0, SNIPPET_LENGTH),
+  }));
+}
+
+/** One full message, only if it belongs to the caller's inbox. */
+export const getEmail = asyncHandler(async (req: Request, res: Response) => {
+  const { id } = req.params;
+  if (!id || !Types.ObjectId.isValid(id)) {
+    throw new BadRequestError("INVALID_EMAIL_ID", "Invalid email id");
+  }
+  const email = await ReceivedEmail.findOne({
+    $and: [{ _id: id }, getInboxFilter((req as any).user)],
+  }).lean();
+  if (!email) {
+    throw new NotFoundError("EMAIL_NOT_FOUND", "Email not found");
+  }
+  new SuccessResponse("Email fetched!", email).send(res);
+});
+
 export const getInbox = asyncHandler(async (req: Request, res: Response) => {
   const user = (req as any).user;
   const filter = getInboxFilter(user);
@@ -218,10 +251,7 @@ export const getInbox = asyncHandler(async (req: Request, res: Response) => {
   const skip = (pageNum - 1) * limitNum;
 
   const total = await ReceivedEmail.countDocuments(query);
-  const emails = await ReceivedEmail.find(query)
-    .sort({ date: -1 })
-    .skip(skip)
-    .limit(limitNum);
+  const emails = await findInboxPage(query, skip, limitNum, req.query.view === "list");
 
   const totalPages = Math.ceil(total / limitNum) || 1;
 
@@ -306,10 +336,7 @@ export const triggerSync = asyncHandler(async (req: Request, res: Response) => {
   const skip = (pageNum - 1) * limitNum;
 
   const total = await ReceivedEmail.countDocuments(filter);
-  const emails = await ReceivedEmail.find(filter)
-    .sort({ date: -1 })
-    .skip(skip)
-    .limit(limitNum);
+  const emails = await findInboxPage(filter, skip, limitNum, req.body?.view === "list");
 
   const totalPages = Math.ceil(total / limitNum) || 1;
 

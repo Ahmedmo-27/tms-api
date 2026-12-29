@@ -17,6 +17,7 @@ import {
 import {
   cacheResponse,
   invalidateCache,
+  invalidateStaffReads,
 } from "../../middlewares/cacheResponse";
 
 function withUser(id: string, role = "member") {
@@ -251,6 +252,59 @@ describe("GET response caching", () => {
     expect(bo.headers["x-cache"]).toBe("MISS");
     expect(adaAgain.headers["x-cache"]).toBe("HIT");
     expect(adaAgain.body.id).toBe("ada");
+  });
+
+  it("does not keep a list that was being read while a write finished", async () => {
+    const app = express();
+    let saved = "old";
+    let finishRead = () => {};
+    let readStarted = () => {};
+    const started = new Promise<void>((resolve) => (readStarted = resolve));
+    app.get(
+      "/admin/schedule",
+      withUser("staff"),
+      cacheResponse({ ttlMs: 20_000, scope: "user", tags: [CacheTags.schedule] }),
+      async (_req, res) => {
+        const seen = saved;
+        if (seen === "old") {
+          await new Promise<void>((resolve) => {
+            finishRead = resolve;
+            readStarted();
+          });
+        }
+        res.json({ seen });
+      },
+    );
+    app.post("/scan", invalidateCache([CacheTags.schedule]), (_req, res) => {
+      saved = "new";
+      res.json({ ok: true });
+    });
+
+    const slowRead = request(app).get("/admin/schedule").then((res) => res.body.seen);
+    await started;
+    await request(app).post("/scan");
+    finishRead();
+    expect(await slowRead).toBe("old");
+    expect((await request(app).get("/admin/schedule")).body.seen).toBe("new");
+  });
+
+  it("drops every staff list after any successful staff write, and only then", async () => {
+    const app = express();
+    app.use(withUser("staff"), invalidateStaffReads);
+    app.get(
+      "/payments",
+      cacheResponse({ ttlMs: 30_000, scope: "user", tags: [CacheTags.payments, CacheTags.staff] }),
+      (_req, res) => void res.json({ ok: true }),
+    );
+    app.patch("/member", (req, res) => void res.status(req.query.fail ? 400 : 200).json({}));
+    const cached = async () => (await request(app).get("/payments")).headers["x-cache"];
+
+    expect(await cached()).toBe("MISS");
+    expect(await cached()).toBe("HIT");
+    await request(app).patch("/member?fail=1");
+    expect(await cached()).toBe("HIT");
+    await request(app).patch("/member");
+    expect(await cached()).toBe("MISS");
   });
 
   it("does not cache a failed write and still busts on success", async () => {

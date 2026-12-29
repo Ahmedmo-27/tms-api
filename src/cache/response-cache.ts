@@ -36,6 +36,8 @@ export const CacheTags = {
   feed: "feed",
   charityPlaces: "charity-places",
   appVersion: "app-version",
+  /** On every staff list, so any staff write can drop all of them at once. */
+  staff: "staff",
 } as const;
 
 type CacheEntry = {
@@ -50,6 +52,13 @@ export const cacheLimits = {
 };
 
 const store = new Map<string, CacheEntry>();
+
+/** Goes up on every invalidation, so a read can tell that one happened meanwhile. */
+let invalidations = 0;
+
+export function invalidationCount(): number {
+  return invalidations;
+}
 
 type Actor = { id: string; role: string };
 
@@ -166,6 +175,7 @@ export function cacheSet(
 
 export function invalidateTags(tags: string[]): number {
   if (tags.length === 0) return 0;
+  invalidations += 1;
   const wanted = new Set(tags);
   let removed = 0;
   for (const [key, entry] of store) {
@@ -179,12 +189,12 @@ export function invalidateTags(tags: string[]): number {
 
 /** Member bookings, profile, and the shared schedule after a member write. */
 export function invalidateMemberReadCache(userId: unknown): void {
-  invalidateTags([CacheTags.schedule, memberTag(userId)]);
+  invalidateTags([CacheTags.schedule, CacheTags.staff, memberTag(userId)]);
 }
 
 /** Schedule, daily attendance, and member read caches after a check-in or scan. */
 export function invalidateScanReadCache(userId?: unknown): void {
-  const tags: string[] = [CacheTags.schedule, CacheTags.attendance];
+  const tags: string[] = [CacheTags.schedule, CacheTags.attendance, CacheTags.staff];
   if (userId != null) tags.push(memberTag(userId));
   invalidateTags(tags);
 }

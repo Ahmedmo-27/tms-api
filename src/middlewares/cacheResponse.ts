@@ -1,10 +1,12 @@
 import { Request, Response, NextFunction, RequestHandler } from "express";
 import {
   CacheScope,
+  CacheTags,
   actorOf,
   buildCacheKey,
   cacheGet,
   cacheSet,
+  invalidationCount,
   invalidateTags,
 } from "../cache/response-cache";
 
@@ -63,15 +65,27 @@ export function cacheResponse(options: CacheResponseOptions): RequestHandler {
     }
 
     res.set("X-Cache", "MISS");
+    const readFrom = invalidationCount();
     const originalJson = res.json.bind(res);
     res.json = ((body?: unknown) => {
-      if (res.statusCode === 200) {
+      // A write that finished while this was being read may be missing from it.
+      if (res.statusCode === 200 && invalidationCount() === readFrom) {
         cacheSet(key, body, options.ttlMs, resolveTags(req, options.tags));
       }
       return originalJson(body);
     }) as Response["json"];
     next();
   };
+}
+
+/** Router-wide: any successful write drops every cached staff list. */
+export function invalidateStaffReads(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): void {
+  if (req.method === "GET") return next();
+  invalidateCache([CacheTags.staff])(req, res, next);
 }
 
 /**

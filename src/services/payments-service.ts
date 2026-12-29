@@ -176,7 +176,8 @@ export class PaymentsService {
 
     const [payments, refunds] = await Promise.all([
       Payment.find(paymentQuery)
-        .populate("uid")
+        // Lean rows skip the model's own clean-up, so leave credentials out here.
+        .populate({ path: "uid", select: "-password -tokens -resetCode -fcmTokens" })
         .populate("locationId")
         .populate({
           path: "scid",

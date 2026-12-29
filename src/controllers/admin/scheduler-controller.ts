@@ -1,4 +1,5 @@
 import { Request, Response } from "express";
+import { Types } from "mongoose";
 import Schedule from "../../models/schedule";
 import { SuccessResponse } from "../../core/ApiResponse";
 import { BadRequestError } from "../../core/ApiError";
@@ -21,10 +22,17 @@ export const getScheduledClasses = asyncHandler(async function (
 ): Promise<void> {
   const date = req.query.date;
   const targetLocationId = resolveLocationFilter(req) ?? undefined;
+  const scid = typeof req.query.scid === "string" ? req.query.scid : undefined;
+  if (scid && !Types.ObjectId.isValid(scid)) {
+    throw new BadRequestError("INVALID_CLASS_ID", "Invalid scheduled class id");
+  }
 
   let scheduleData;
   if (date) {
-    scheduleData = await SchedulerService.getSchedule(date as string, targetLocationId);
+    scheduleData = await SchedulerService.getSchedule(date as string, targetLocationId, false, {
+      slim: req.query.view === "slim",
+      scid,
+    });
   } else {
     scheduleData = await SchedulerService.getAllScheduledClasses(targetLocationId);
   }
@@ -94,7 +102,7 @@ export const getDailyAttendnace = asyncHandler(async function (
   const { nowInCairo } = await import("../../utils/timezone");
   const date = (req.query.date as string) || nowInCairo().toISOString();
   const targetLocationId = resolveLocationFilter(req);
-  let record = await SchedulerService.getDayAttendance(date);
+  let record = await SchedulerService.getDayAttendance(date, req.query.view === "slim");
 
   if (targetLocationId && Array.isArray(record)) {
     record = record.map((doc: any) => {

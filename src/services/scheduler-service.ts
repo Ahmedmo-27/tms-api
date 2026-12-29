@@ -48,6 +48,18 @@ const normalizeShadowCoachIds = (raw: string | string[] | null | undefined): str
   ...new Set(normalizeCoachIds(raw ?? undefined).filter((id) => id && id !== "none")),
 ];
 
+/** Everything on a user except credentials; these rows are sent to staff browsers. */
+const NO_USER_SECRETS = "-password -tokens -resetCode -fcmTokens";
+/** What the dashboard's Scans Monitor and Schedule actually show for a person. */
+const SLIM_USER_FIELDS = "name phoneNumber";
+
+type DayViewOptions = {
+  /** Only the fields the dashboard reads. */
+  slim?: boolean;
+  /** Only this class, for refreshing one card after a scan. */
+  scid?: string;
+};
+
 export class SchedulerService {
   private static toLocationObjectId(
     locationId?: string | Types.ObjectId | null,
@@ -292,20 +304,37 @@ export class SchedulerService {
     date: string,
     locationId?: string,
     isClientOrMobile: boolean = false,
+    options: DayViewOptions = {},
   ): Promise<IScheduledClass[]> {
+    const { slim = false, scid } = options;
     const startOfDay = startOfDateCairo(date);
     const endOfDay = endOfDateCairo(date);
+    const scanUserFields = slim ? SLIM_USER_FIELDS : NO_USER_SECRETS;
+    const classPopulate = slim
+      ? {
+          path: "cid",
+          select: "title category price locations",
+          // Needed to name the branch of older sessions that have no locationId.
+          populate: { path: "locations", select: "branchName location" },
+        }
+      : { path: "cid", populate: { path: "locations" } };
+    const coachPopulate = slim
+      ? { path: "coachId", select: "coachName" }
+      : { path: "coachId" };
 
     let query = this.applyLocationFilter(
-      { startTime: { $gte: startOfDay, $lte: endOfDay } },
+      {
+        startTime: { $gte: startOfDay, $lte: endOfDay },
+        ...(scid ? { _id: new Types.ObjectId(scid) } : {}),
+      },
       locationId,
     );
 
     let scheduledClasses = await ScheduledClass.find(query)
-      .populate({ path: "scans.uid", select: "-password -tokens -resetCode -fcmTokens" })
-      .populate({ path: "cid", populate: { path: "locations" } })
+      .populate({ path: "scans.uid", select: scanUserFields })
+      .populate(classPopulate)
       .populate({ path: "locationId", select: "branchName location locationUrl" })
-      .populate({ path: "coachId" })
+      .populate(coachPopulate)
       .populate({ path: "shadowCoachId", select: "coachName phoneNumber currentPhase shadowCategory" })
       .populate({ path: "bookedMembers.uid", select: "name phoneNumber" })
       .populate({ path: "waitlistedMembers.uid", select: "name phoneNumber phone" })
@@ -313,7 +342,7 @@ export class SchedulerService {
       .lean();
 
     // If direct date range didn't find anything, check legacy Schedule collection as fallback
-    if (scheduledClasses.length === 0) {
+    if (scheduledClasses.length === 0 && !scid) {
       const scheduledClassesIds = await Schedule.getClasses(date as string);
       if (scheduledClassesIds && scheduledClassesIds.length > 0) {
         query = this.applyLocationFilter(
@@ -321,10 +350,10 @@ export class SchedulerService {
           locationId,
         );
         scheduledClasses = await ScheduledClass.find(query)
-          .populate({ path: "scans.uid", select: "-password -tokens -resetCode -fcmTokens" })
-          .populate({ path: "cid", populate: { path: "locations" } })
+          .populate({ path: "scans.uid", select: scanUserFields })
+          .populate(classPopulate)
           .populate({ path: "locationId", select: "branchName location locationUrl" })
-          .populate({ path: "coachId" })
+          .populate(coachPopulate)
           .populate({ path: "shadowCoachId", select: "coachName phoneNumber currentPhase shadowCategory" })
           .populate({ path: "bookedMembers.uid", select: "name phoneNumber" })
           .populate({ path: "waitlistedMembers.uid", select: "name phoneNumber phone" })
@@ -335,9 +364,14 @@ export class SchedulerService {
 
     await this.populateWaitlistsForClasses(scheduledClasses);
 
-    return scheduledClasses.map((cls) =>
+    const sessions = scheduledClasses.map((cls) =>
       this.shapeSessionForLegacyClients(cls, isClientOrMobile),
     );
+    if (!slim) return sessions;
+    return sessions.map(({ locations: _locations, shadowCoach: _first, cid, ...session }) => ({
+      ...session,
+      cid: cid && { _id: cid._id, title: cid.title, category: cid.category, price: cid.price },
+    })) as unknown as IScheduledClass[];
   }
 
   static async getNextSchedule(
@@ -783,7 +817,8 @@ export class SchedulerService {
     return newClass;
   }
 
-  static async getDayAttendance(date: string) {
+  static async getDayAttendance(date: string, slim: boolean = false) {
+    const userFields = slim ? SLIM_USER_FIELDS : NO_USER_SECRETS;
     const startOfDay = new Date(date);
     startOfDay.setUTCHours(0, 0, 0, 0);
 
@@ -793,12 +828,12 @@ export class SchedulerService {
     const dailyAttendance = await DailyAttendance.find({
       date: { $gte: startOfDay, $lte: endOfDay },
     })
-      .populate({ path: "ptAttendance.uid" })
+      .populate({ path: "ptAttendance.uid", select: userFields })
       .populate({
         path: "ptAttendance.locationId",
         select: "branchName location",
       })
-      .populate({ path: "openGymAttendance.uid" })
+      .populate({ path: "openGymAttendance.uid", select: userFields })
       .populate({
         path: "openGymAttendance.locationId",
         select: "branchName location",

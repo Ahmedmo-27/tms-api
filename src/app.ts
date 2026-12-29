@@ -27,6 +27,7 @@ app.use(
   cors({
     origin: CORS_ORIGINS,
     credentials: true, // Allow cookies / Authorization headers
+    maxAge: 7200, // Let browsers reuse a preflight answer (2 h is Chrome's cap)
   })
 );
 app.use(

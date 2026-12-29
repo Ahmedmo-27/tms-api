@@ -60,7 +60,13 @@ export interface IScheduledClass extends Document {
 }
 
 export interface IScheduledClassMethods {
-  checkBookedMember(uid: string, member: string, io: Server): Promise<boolean>;
+  checkBookedMember(
+    uid: string,
+    member: string,
+    io: Server,
+    /** Saves the refused scan before screens are told to reload. */
+    saveRefusal?: () => Promise<void>,
+  ): Promise<boolean>;
   addMemberToWaitingList(fcmToken: string): Promise<boolean>;
 }
 
@@ -402,7 +408,12 @@ ScheduledClassSchema.static(
 
 ScheduledClassSchema.method(
   "checkBookedMember",
-  async function (uid: string, member: string, io: Server): Promise<boolean> {
+  async function (
+    uid: string,
+    member: string,
+    io: Server,
+    saveRefusal?: () => Promise<void>,
+  ): Promise<boolean> {
     const scheduledClass = this as unknown as IScheduledClass;
     const booking = scheduledClass.bookedMembers.find((memberBooking: IMemberBooking) =>
       memberBooking.uid.equals(uid),
@@ -413,11 +424,15 @@ ScheduledClassSchema.method(
       booking,
     });
     if (!booking) {
-      io.emit("FAILED-SCAN", {
-        code: "CLASS_NOT_BOOKED",
-        message: "Member is not booked",
-        member,
-      });
+      try {
+        await saveRefusal?.();
+      } finally {
+        io.emit("FAILED-SCAN", {
+          code: "CLASS_NOT_BOOKED",
+          message: "Member is not booked",
+          member,
+        });
+      }
       return false;
     }
     return true;

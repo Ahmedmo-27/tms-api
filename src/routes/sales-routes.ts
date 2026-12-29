@@ -10,7 +10,11 @@ import {
   listSalesAccounts,
   listSoldPackages,
 } from "../controllers/admin/sales-controller";
-import { cacheResponse, invalidateCache } from "../middlewares/cacheResponse";
+import {
+  cacheResponse,
+  invalidateCache,
+  invalidateStaffReads,
+} from "../middlewares/cacheResponse";
 import { CacheTags } from "../cache/response-cache";
 
 /**
@@ -25,16 +29,17 @@ const salesRoutes = Router();
 salesRoutes.use(
   authenticateUser,
   authorizeUser(["management", "branch_admin", "sales_manager", "accountant"]),
+  invalidateStaffReads,
 );
 
 salesRoutes.get(
   "/accounts",
-  cacheResponse({ ttlMs: 30_000, scope: "user", tags: [CacheTags.sales] }),
+  cacheResponse({ ttlMs: 30_000, scope: "user", tags: [CacheTags.sales, CacheTags.staff] }),
   listSalesAccounts,
 );
 salesRoutes.get(
   "/packages",
-  cacheResponse({ ttlMs: 30_000, scope: "user", tags: [CacheTags.sales] }),
+  cacheResponse({ ttlMs: 30_000, scope: "user", tags: [CacheTags.sales, CacheTags.staff] }),
   listSoldPackages,
 );
 salesRoutes.get("/export-payments", exportSalesmanPayments);

@@ -565,6 +565,18 @@ export class BookingsService {
     }
   }
 
+  /**
+   * Tells the dashboard which part of the day a scan changed, so an open Scans
+   * Monitor reloads one class (or only the check-ins) instead of everything.
+   */
+  private static classScanScope(scheduledClass: { _id?: unknown; locationId?: unknown }) {
+    return {
+      scope: "class" as const,
+      scid: String(scheduledClass._id),
+      ...(scheduledClass.locationId ? { locationId: String(scheduledClass.locationId) } : {}),
+    };
+  }
+
   static async recordAttendance(uid: string, scid: string, io: Server) {
     if (!scid || !Types.ObjectId.isValid(scid))
       throw new NotFoundError(
@@ -595,12 +607,16 @@ export class BookingsService {
       scheduledClass.startTime.getTime() + 30 * 60 * 1000,
     );
     if (new Date() > attendanceDeadline) {
-      io.emit("FAILED-SCAN", {
-        code: "PAST_ATTENDANCE_DEADLINE",
-        message: SCAN_ERROR_MESSAGES.PAST_ATTENDANCE_DEADLINE,
-        member: memberName,
-      });
-      await recordFailedClassScan(scid, uid);
+      // Saved before it is announced, so screens that reload already find it.
+      try {
+        await recordFailedClassScan(scid, uid);
+      } finally {
+        io.emit("FAILED-SCAN", {
+          code: "PAST_ATTENDANCE_DEADLINE",
+          message: SCAN_ERROR_MESSAGES.PAST_ATTENDANCE_DEADLINE,
+          member: memberName,
+        });
+      }
       throw new ForbiddenError(
         "PAST_ATTENDANCE_DEADLINE",
         SCAN_ERROR_MESSAGES.PAST_ATTENDANCE_DEADLINE,
@@ -613,12 +629,15 @@ export class BookingsService {
       const user = await User.findById(uid)
         .select("name")
         .lean<{ name?: string } | null>();
-      io.emit("FAILED-SCAN", {
-        code: "CLASS_NOT_BOOKED",
-        message: "Member is not booked",
-        member: user?.name ?? memberName,
-      });
-      await recordFailedClassScan(scid, uid);
+      try {
+        await recordFailedClassScan(scid, uid);
+      } finally {
+        io.emit("FAILED-SCAN", {
+          code: "CLASS_NOT_BOOKED",
+          message: "Member is not booked",
+          member: user?.name ?? memberName,
+        });
+      }
       throw new NotFoundError(
         "CLASS_NOT_BOOKED",
         SCAN_ERROR_MESSAGES.CLASS_NOT_BOOKED,
@@ -628,9 +647,9 @@ export class BookingsService {
       uid,
       memberName,
       io,
+      () => recordFailedClassScan(scid, uid),
     );
     if (!isBooked) {
-      await recordFailedClassScan(scid, uid);
       throw new NotFoundError(
         "CLASS_NOT_BOOKED",
         SCAN_ERROR_MESSAGES.CLASS_NOT_BOOKED,
@@ -650,6 +669,7 @@ export class BookingsService {
       code: "CLASS_ATTENDED",
       message: "Success",
       member: memberName,
+      ...BookingsService.classScanScope(scheduledClass),
     });
   }
 
@@ -838,6 +858,7 @@ export class BookingsService {
       code: "PT_CLASS_ATTENDED",
       message: "Success",
       member: memberName,
+      scope: "attendance",
       coach: pkg.name,
       ...(locationId ? { locationId } : {}),
     });
@@ -1069,6 +1090,8 @@ export class BookingsService {
             code: "OPEN_GYM_CLASS_ATTENDED",
             message: "Success",
             member: memberName,
+            scope: "attendance",
+            ...(locationId ? { locationId } : {}),
           });
           return;
         }
@@ -1155,6 +1178,7 @@ export class BookingsService {
       code: "OPEN_GYM_CLASS_ATTENDED",
       message: "Success",
       member: memberName,
+      scope: "attendance",
       ...(options?.legacyPayload
         ? { legacyOpenGymPayload: options.legacyPayload }
         : {}),

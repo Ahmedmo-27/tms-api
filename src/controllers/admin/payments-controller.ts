@@ -255,7 +255,7 @@ export const syncPaymentToCoachera = asyncHandler(
     });
 
     const updatedPayment = await Payment.findById(id)
-      .populate("uid")
+      .populate({ path: "uid", select: "-password -tokens -resetCode -fcmTokens" })
       .populate("pkgId")
       .populate("coachId")
       .lean();

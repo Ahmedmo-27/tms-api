@@ -1,7 +1,8 @@
 import mongoose from "mongoose";
 
-const MAX_TRANSACTION_RETRIES = 5;
+const MAX_TRANSACTION_RETRIES = 10;
 const BASE_RETRY_DELAY_MS = 50;
+const MAX_RETRY_DELAY_MS = 400;
 
 let transactionsSupported: boolean | null = null;
 
@@ -49,7 +50,9 @@ export function isTransientTransactionError(err: unknown): boolean {
 }
 
 function retryDelayMs(attempt: number): number {
-  return BASE_RETRY_DELAY_MS * Math.pow(2, attempt);
+  // Random, or writers that clashed would wait equally long and clash again.
+  const delay = Math.min(BASE_RETRY_DELAY_MS * Math.pow(2, attempt), MAX_RETRY_DELAY_MS);
+  return delay * (0.5 + Math.random());
 }
 
 export async function runInTransaction<T>(

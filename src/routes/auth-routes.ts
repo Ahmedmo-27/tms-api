@@ -40,14 +40,14 @@ authRoutes.get(
   "/",
   authenticateUser,
   authorizeUser(["management", "branch_admin"]),
-  cacheResponse({ ttlMs: 30_000, scope: "user", tags: [CacheTags.users] }),
+  cacheResponse({ ttlMs: 30_000, scope: "user", tags: [CacheTags.users, CacheTags.staff] }),
   getUser,
 );
 authRoutes.delete(
   "/",
   authenticateUser,
   authorizeUser(["management", "branch_admin", "member"]),
-  invalidateCache([CacheTags.users, CacheTags.members]),
+  invalidateCache([CacheTags.users, CacheTags.staff]),
   deactivateAccount
 );
 authRoutes.post("/register", loginLimiter, registerUser);
@@ -55,7 +55,7 @@ authRoutes.post(
   "/register-manually",
   authenticateUser,
   authorizeUser(["management", "branch_admin"]),
-  invalidateCache([CacheTags.users]),
+  invalidateCache([CacheTags.users, CacheTags.staff]),
   registerUserManually
 );
 authRoutes.post("/login", loginLimiter, loginUser);
